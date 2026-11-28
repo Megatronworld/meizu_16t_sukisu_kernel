@@ -356,8 +356,20 @@ jobs:
               patch_file(_kpm_mk, lambda s: (s + '\nccflags-y += -std=gnu11\n') if '-std=gnu11' not in s else s)
           def fix_super_access_c(s):
               s = re.sub(r'\bfor\s*\(\s*size_t\s+([A-Za-z_][A-Za-z0-9_]*)\s*=', r'for (\1 =', s)
-              s = re.sub(r'(?m)^(\s*)size_t\s+i;\s*\n\s*size_t\s+i1;\s*\n', '', s)
-              s = re.sub(r'(?m)^([A-Za-z_][A-Za-z0-9_\s\*]+\bsukisu_super_[A-Za-z0-9_]+\s*\([^)]*\)\s*\{\s*\n)', r'\1    size_t i, i1;\n', s)
+              s = re.sub(r'(?m)^[ \t]*size_t\s+i(?:\s*,\s*i1)?\s*;[ \t]*\r?\n', '', s)
+              s = re.sub(r'(?m)^[ \t]*size_t\s+i1\s*;[ \t]*\r?\n', '', s)
+              def _add_per_fn(match):
+                  header = match.group(1)
+                  body = match.group(2)
+                  need_i = bool(re.search(r'\bi\b', body)) and not bool(re.search(r'\bsize_t\b[^;]*\bi\b', body))
+                  need_i1 = bool(re.search(r'\bi1\b', body)) and not bool(re.search(r'\bsize_t\b[^;]*\bi1\b', body))
+                  decls = []
+                  if need_i: decls.append('size_t i;')
+                  if need_i1: decls.append('size_t i1;')
+                  if decls:
+                      return header + '    ' + ' '.join(decls) + '\n' + body
+                  return header + body
+              s = re.sub(r'(?ms)^([A-Za-z_][A-Za-z0-9_\s\*]+\bsukisu_super_[A-Za-z0-9_]+\s*\([^\)]*\)\s*\{\s*\n)(.*?)(\n\})', _add_per_fn, s)
               return s
           patch_file('drivers/kernelsu/extension/kpm/super_access.c', fix_super_access_c)
           for _kpm_mk in ('drivers/kernelsu/extension/kpm/Makefile', 'drivers/kernelsu/extension/kpm/Kbuild', 'drivers/kernelsu/Kbuild'):
