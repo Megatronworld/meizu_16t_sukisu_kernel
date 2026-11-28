@@ -334,6 +334,12 @@ jobs:
               s = s.replace('context_struct_to_string(p, &entry->context, scontext, scontext_len)', '((scontext && (*scontext = NULL)), (scontext_len && (*scontext_len = 0)), 0)')
               return s
           patch_file('drivers/kernelsu/feature/selinux_hide.c', fix_selinux_hide_c)
+          def fix_ksu_util_h(s):
+              s = re.sub(r'(#define\s+ksu_avc_has_perm_compat\([^)]*\))[^\n]*', r'\1 avc_has_perm(__VA_ARGS__)', s)
+              s = re.sub(r'(#define\s+ksu_security_bounded_transition_compat\([^)]*\))[^\n]*', r'\1 security_bounded_transition(__VA_ARGS__)', s)
+              s = re.sub(r'(#define\s+ksu_security_validate_transition_compat\([^)]*\))[^\n]*', r'\1 security_validate_transition(__VA_ARGS__)', s)
+              return s
+          patch_file('drivers/kernelsu/include/util.h', fix_ksu_util_h)
           def fix_avc_spoof_c(s: str) -> str:
               s = re.sub(r'\bpr_(info|warn|err|notice|debug)_ratelimited\s*\(', r'pr_\1(', s)
               s = re.sub(r'\bprintk_ratelimited\s*\(', 'printk(', s)
