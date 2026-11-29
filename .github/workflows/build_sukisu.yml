@@ -675,7 +675,7 @@ jobs:
               patch_file(_p, _fix_compat_header_text)
               import os
 
-              compat_header = """#ifndef _KSU_414_LD_COMPAT_H
+              compat_header = '''#ifndef _KSU_414_LD_COMPAT_H
               #define _KSU_414_LD_COMPAT_H
               #include <linux/types.h>
               #include <linux/uaccess.h>
@@ -724,14 +724,13 @@ jobs:
               }
               #endif
 
-              #ifndef __arm64_sys_close
-              #ifdef __NR_close
-              #define __arm64_sys_close(regs) sys_close(regs)
+              #ifdef ksu_close_fd
+              #undef ksu_close_fd
               #endif
-              #endif
+              #define ksu_close_fd(fd) do { sys_close((unsigned int)(fd)); } while (0)
 
               #endif
-              """
+              '''
 
               for root, _, files in os.walk("drivers/kernelsu"):
                   if "include" in root:
