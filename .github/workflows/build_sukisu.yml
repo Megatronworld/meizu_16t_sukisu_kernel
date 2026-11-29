@@ -779,7 +779,7 @@ jobs:
           rm -f arch/arm64/kernel/vmlinux.lds
           # KBUILD_ARGS=(
             O=out
-            -j`nproc`
+            make O=out -j`nproc`
             CC=aarch64-linux-gnu-gcc
             HOSTCC=gcc
             HOSTCFLAGS="-std=gnu89 -fcommon"
