@@ -788,6 +788,17 @@ jobs:
             HOSTCFLAGS="-std=gnu89 -fcommon"
             HOSTLDFLAGS="-fcommon"
             CROSS_COMPILE=aarch64-linux-gnu-
+            def _balance_pp(content: str) -> str:
+                depth = 0
+                for line in content.splitlines():
+                    s = line.strip()
+                    if re.match(r'^#(if|ifdef|ifndef)\b', s):
+                        depth += 1
+                    elif re.match(r'^#endif\b', s):
+                        depth = max(0, depth - 1)
+                if depth > 0:
+                    content = content.rstrip() + "\n" + ("\n".join(["#endif"] * depth)) + "\n"
+                return content
             KCFLAGS="-w -Wno-error -include linux/sukisu_compat.h -include linux/sched.h -DCLONE_VM=0x100 -DCLONE_FS=0x200 -DCLONE_FILES=0x400 -DCLONE_SIGHAND=0x800 -DCLONE_NEWNS=0x20000 -DCLONE_SYSVSEM=0x40000"
             CONFIG_NO_ERROR_ON_MISMATCH=y
           )
