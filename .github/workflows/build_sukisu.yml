@@ -652,6 +652,20 @@ jobs:
           patch_file('drivers/firmware/efi/libstub/arm64-stub.c', fix_efi)
 
           patch_file('mm/huge_memory.c', lambda t: t.replace('try_to_unmap(page, ttu_flags);', 'try_to_unmap(page, (enum ttu_flags)ttu_flags);'))
+          for _hdr in Path('.').rglob('*.h'):
+              if 'kernelsu' not in str(_hdr) and 'ksu' not in str(_hdr):
+                  continue
+              try:
+                  _orig = _hdr.read_text(encoding='utf-8', errors='ignore')
+              except Exception:
+                  continue
+              if 'ksu_avc_has_perm_compat' in _orig:
+                  _new = re.sub(r'(?m)^[ \t]*#define\s+ksu_avc_has_perm_compat\b.*$', '#define ksu_avc_has_perm_compat(...) avc_has_perm(__VA_ARGS__)', _orig)
+                  _new = re.sub(r'(?m)^[ \t]*#define\s+ksu_security_bounded_transition_compat\b.*$', '#define ksu_security_bounded_transition_compat(...) security_bounded_transition(__VA_ARGS__)', _new)
+                  _new = re.sub(r'(?m)^[ \t]*#define\s+ksu_security_validate_transition_compat\b.*$', '#define ksu_security_validate_transition_compat(...) security_validate_transition(__VA_ARGS__)', _new)
+                  if _new != _orig:
+                      _hdr.write_text(_new, encoding='utf-8')
+                      print('Patched compat macro in:', _hdr)
           PYEOF
 
           python3 -m py_compile /tmp/fix_compat.py
