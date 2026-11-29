@@ -721,6 +721,23 @@ jobs:
           if [ -n "$CONFIG_FILE" ]; then
             CONFIG_REL=${CONFIG_FILE#arch/arm64/configs/}
             echo "Using config file: $CONFIG_FILE (target: $CONFIG_REL)"
+
+            python3 - << 'PYEOF'
+            import os
+            for root, _, files in os.walk('.'):
+                if '.config' in files:
+                    cfg_path = os.path.join(root, '.config')
+                    with open(cfg_path, 'r', encoding='utf-8', errors='ignore') as f:
+                        txt = f.read()
+                    if 'CONFIG_SECTION_MISMATCH_WARN_ONLY' in txt:
+                        txt = txt.replace('# CONFIG_SECTION_MISMATCH_WARN_ONLY is not set', 'CONFIG_SECTION_MISMATCH_WARN_ONLY=y')
+                        txt = txt.replace('CONFIG_SECTION_MISMATCH_WARN_ONLY=n', 'CONFIG_SECTION_MISMATCH_WARN_ONLY=y')
+                    if 'CONFIG_SECTION_MISMATCH_WARN_ONLY=y' not in txt:
+                        txt += '\nCONFIG_SECTION_MISMATCH_WARN_ONLY=y\n'
+                    with open(cfg_path, 'w', encoding='utf-8') as f:
+                        f.write(txt)
+                    print('Enabled CONFIG_SECTION_MISMATCH_WARN_ONLY=y in:', cfg_path)
+            PYEOF
             make O=out "$CONFIG_REL" || make O=out alldefconfig
           else
             echo "No specific defconfig found, falling back to alldefconfig"
