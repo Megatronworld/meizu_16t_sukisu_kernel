@@ -339,7 +339,19 @@ jobs:
               s = re.sub(r'(#define\s+ksu_security_bounded_transition_compat\([^)]*\))[^\n]*', r'\1 security_bounded_transition(__VA_ARGS__)', s)
               s = re.sub(r'(#define\s+ksu_security_validate_transition_compat\([^)]*\))[^\n]*', r'\1 security_validate_transition(__VA_ARGS__)', s)
               return s
-          patch_file('drivers/kernelsu/include/util.h', fix_ksu_util_h)
+          def fix_ipa_c(s):
+              m = re.search(r'(?ms)(int\s+ipa3_write\b.*?)(?=\n(?:static\s+|int\s+|void\s+|ssize_t\s+|long\s+|unsigned\s+))', s)
+              if not m:
+                  return s
+              fn_start, fn_end = m.start(1), m.end(1)
+              fn = s[fn_start:fn_end]
+              new_fn = re.sub(
+                  r'copy_from_user\(\s*([^,]+?)\s*,\s*([^,]+?)\s*,\s*([^\)]+?)\s*\)',
+                  lambda cm: f'copy_from_user({cm.group(1)}, {cm.group(2)}, ({cm.group(3)}) > sizeof(*({cm.group(1)})) ? sizeof(*({cm.group(1)})) : ({cm.group(3)}))' if 'sizeof' not in cm.group(3) else cm.group(0),
+                  fn,
+              )
+              return s[:fn_start] + new_fn + s[fn_end:]
+          patch_file('drivers/platform/msm/ipa/ipa_v3/ipa.c', fix_ipa_c)
           def fix_avc_spoof_c(s: str) -> str:
               s = re.sub(r'\bpr_(info|warn|err|notice|debug)_ratelimited\s*\(', r'pr_\1(', s)
               s = re.sub(r'\bprintk_ratelimited\s*\(', 'printk(', s)
