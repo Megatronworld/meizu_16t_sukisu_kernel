@@ -722,22 +722,8 @@ jobs:
             CONFIG_REL=${CONFIG_FILE#arch/arm64/configs/}
             echo "Using config file: $CONFIG_FILE (target: $CONFIG_REL)"
 
-            python3 - << 'PYEOF'
-            import os
-            for root, _, files in os.walk('.'):
-                if '.config' in files:
-                    cfg_path = os.path.join(root, '.config')
-                    with open(cfg_path, 'r', encoding='utf-8', errors='ignore') as f:
-                        txt = f.read()
-                    if 'CONFIG_SECTION_MISMATCH_WARN_ONLY' in txt:
-                        txt = txt.replace('# CONFIG_SECTION_MISMATCH_WARN_ONLY is not set', 'CONFIG_SECTION_MISMATCH_WARN_ONLY=y')
-                        txt = txt.replace('CONFIG_SECTION_MISMATCH_WARN_ONLY=n', 'CONFIG_SECTION_MISMATCH_WARN_ONLY=y')
-                    if 'CONFIG_SECTION_MISMATCH_WARN_ONLY=y' not in txt:
-                        txt += '\nCONFIG_SECTION_MISMATCH_WARN_ONLY=y\n'
-                    with open(cfg_path, 'w', encoding='utf-8') as f:
-                        f.write(txt)
-                    print('Enabled CONFIG_SECTION_MISMATCH_WARN_ONLY=y in:', cfg_path)
-            PYEOF
+            python3 -c "import os; [open(os.path.join(r, '.config'), 'r+', encoding='utf-8', errors='ignore').__enter__() for r, _, fs in os.walk('.') if '.config' in fs]"
+            python3 -c "import os; [(lambda p, t=(lambda s: (s.replace('# CONFIG_SECTION_MISMATCH_WARN_ONLY is not set', 'CONFIG_SECTION_MISMATCH_WARN_ONLY=y').replace('CONFIG_SECTION_MISMATCH_WARN_ONLY=n', 'CONFIG_SECTION_MISMATCH_WARN_ONLY=y')))(open(p, encoding='utf-8', errors='ignore').read()): (t2 := t if 'CONFIG_SECTION_MISMATCH_WARN_ONLY=y' in t else t + '\nCONFIG_SECTION_MISMATCH_WARN_ONLY=y\n'), open(p, 'w', encoding='utf-8').write(t2), print('Enabled CONFIG_SECTION_MISMATCH_WARN_ONLY=y in:', p)) for r, _, fs in os.walk('.') if '.config' in fs for p in [os.path.join(r, '.config')]}"
             make O=out "$CONFIG_REL" || make O=out alldefconfig
           else
             echo "No specific defconfig found, falling back to alldefconfig"
