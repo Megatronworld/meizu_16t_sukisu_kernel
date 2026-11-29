@@ -44,14 +44,12 @@ jobs:
           #define _LINUX_PGTABLE_SHIM_H
           #include <linux/mm.h>
           #include <asm/pgtable.h>
-          #endif
           PGTABLE
 
           cat << 'MINMAX' > include/linux/minmax.h
           #ifndef _LINUX_MINMAX_SHIM_H
           #define _LINUX_MINMAX_SHIM_H
           #include <linux/kernel.h>
-          #endif
           MINMAX
           mkdir -p include/vdso && : > include/vdso/datapage.h && : > include/vdso/clocksource.h
           cat << 'COMPAT' > include/linux/sukisu_compat.h
@@ -62,150 +60,105 @@ jobs:
           #include <linux/types.h>
           #include <linux/string.h>
 
-          #if defined(__has_include)
           #if __has_include(<generated/bounds.h>)
           #include <linux/poll.h>
-          #endif
-          #endif
 
           #ifndef __user
           #define __user
-          #endif
           #ifndef _SIZE_T
           #define _SIZE_T
           typedef __SIZE_TYPE__ size_t;
-          #endif
           #ifndef _LOFF_T
           #define _LOFF_T
           typedef long long loff_t;
-          #endif
           #ifndef __HAVE_ARCH___POLL_T
           #define __HAVE_ARCH___POLL_T
           typedef unsigned int __poll_t;
-          #endif
 
           #ifndef SECCOMP_ARCH_NATIVE_NR
           #define SECCOMP_ARCH_NATIVE_NR 512
-          #endif
 
           /* Linux 5.4+ fallthrough 宏兼容 4.14 */
           #ifndef fallthrough
           #if defined(__has_attribute)
           #if __has_attribute(__fallthrough__)
           /* no fallthrough macro */
-          #else
           /* no fallthrough macro */
-          #endif
-          #else
           /* no fallthrough macro */
-          #endif
-          #endif
 
           /* Linux 5.10+ task_work_add notify 模式兼容 4.14 bool notify */
           #ifndef TWA_RESUME
           #define TWA_RESUME true
-          #endif
           #ifndef TWA_SIGNAL
           #define TWA_SIGNAL true
-          #endif
           #ifndef TWA_NMI
           #define TWA_NMI false
-          #endif
 
           /* EPOLL* -> POLL* 兼容映射（Linux 4.14 轮询接口） */
           #ifndef POLLIN
           #define POLLIN 0x0001
-          #endif
           #ifndef POLLPRI
           #define POLLPRI 0x0002
-          #endif
           #ifndef POLLOUT
           #define POLLOUT 0x0004
-          #endif
           #ifndef POLLERR
           #define POLLERR 0x0008
-          #endif
           #ifndef POLLHUP
           #define POLLHUP 0x0010
-          #endif
           #ifndef POLLRDNORM
           #define POLLRDNORM 0x0040
-          #endif
           #ifndef POLLRDBAND
           #define POLLRDBAND 0x0080
-          #endif
           #ifndef POLLWRNORM
           #define POLLWRNORM 0x0100
-          #endif
           #ifndef POLLWRBAND
           #define POLLWRBAND 0x0200
-          #endif
           #ifndef POLLMSG
           #define POLLMSG 0x0400
-          #endif
 
           #ifndef EPOLLIN
           #define EPOLLIN POLLIN
-          #endif
           #ifndef EPOLLPRI
           #define EPOLLPRI POLLPRI
-          #endif
           #ifndef EPOLLOUT
           #define EPOLLOUT POLLOUT
-          #endif
           #ifndef EPOLLERR
           #define EPOLLERR POLLERR
-          #endif
           #ifndef EPOLLHUP
           #define EPOLLHUP POLLHUP
-          #endif
           #ifndef EPOLLRDNORM
           #define EPOLLRDNORM POLLRDNORM
-          #endif
           #ifndef EPOLLRDBAND
           #define EPOLLRDBAND POLLRDBAND
-          #endif
           #ifndef EPOLLWRNORM
           #define EPOLLWRNORM POLLWRNORM
-          #endif
           #ifndef EPOLLWRBAND
           #define EPOLLWRBAND POLLWRBAND
-          #endif
           #ifndef EPOLLMSG
           #define EPOLLMSG POLLMSG
-          #endif
           #ifndef EPOLLET
           #define EPOLLET (1U << 31)
-          #endif
           #ifndef EPOLLONESHOT
           #define EPOLLONESHOT (1U << 30)
-          #endif
           #ifndef EPOLLWAKEUP
           #define EPOLLWAKEUP (1U << 29)
-          #endif
           #ifndef EPOLLEXCLUSIVE
           #define EPOLLEXCLUSIVE (1U << 28)
-          #endif
 
           /* 常见 5.x+ 文件/内存标志兜底 */
           #ifndef REMAP_FILE_DEDUP
           #define REMAP_FILE_DEDUP (1 << 0)
-          #endif
           #ifndef FMODE_NOWAIT
           #define FMODE_NOWAIT 0
-          #endif
           #ifndef FMODE_UNSIGNED_OFFSET
           #define FMODE_UNSIGNED_OFFSET 0
-          #endif
           #ifndef GFP_KERNEL_ACCOUNT
           #define GFP_KERNEL_ACCOUNT GFP_KERNEL
-          #endif
 
           struct pt_regs;
           #ifndef _LINUX_SYSCALL_FN_T_DEFINED
           #define _LINUX_SYSCALL_FN_T_DEFINED
           typedef long (*syscall_fn_t)(const struct pt_regs *);
-          #endif
 
           /* 高版本 GCC / FORTIFY / 调度符号弱兜底 */
           __attribute__((weak)) unsigned long nohz_flags(int cpu) { return 0; }
@@ -217,22 +170,16 @@ jobs:
           __attribute__((weak)) void __write_overflow2(void) {}
           __attribute__((weak)) void __read_overflow2_field(void) {}
           __attribute__((weak)) void __write_overflow2_field(void) {}
-          #endif
 
           #ifndef FULL_THROTTLE_BOOST
           #define FULL_THROTTLE_BOOST 0
-          #endif
           #ifndef CONSERVATIVE_BOOST
           #define CONSERVATIVE_BOOST 0
-          #endif
           #ifndef NO_BOOST
           #define NO_BOOST 0
-          #endif
           #ifndef EFI_HAVE_STUB
           #define EFI_HAVE_STUB 1
-          #endif
 
-          #endif
           COMPAT
 
           cat << 'PYEOF' > /tmp/fix_compat.py
@@ -691,28 +638,24 @@ jobs:
               {
                   return probe_kernel_read(dst, (const void *)src, size);
               }
-              #endif
 
               #ifndef copy_to_user_nofault
               static inline long copy_to_user_nofault(void __user *dst, const void *src, size_t size)
               {
                   return probe_kernel_write((void *)dst, src, size);
               }
-              #endif
 
               #ifndef strncpy_from_user_nofault
               static inline long strncpy_from_user_nofault(char *dst, const char __user *unsafe_addr, long count)
               {
                   return strncpy_from_unsafe_user(dst, unsafe_addr, count);
               }
-              #endif
 
               #ifndef kvcalloc
               static inline void *kvcalloc(size_t n, size_t size, gfp_t flags)
               {
                   return kvmalloc_array(n, size, flags | __GFP_ZERO);
               }
-              #endif
 
               #ifndef strscpy_pad
               static inline ssize_t strscpy_pad(char *dest, const char *src, size_t count)
@@ -722,27 +665,15 @@ jobs:
                       memset(dest + len + 1, 0, count - len - 1);
                   return len;
               }
-              #endif
 
               #ifdef ksu_close_fd
               #undef ksu_close_fd
-              #endif
               #define ksu_close_fd(fd) do { sys_close((unsigned int)(fd)); } while (0)
 
-              #endif
               '''
 
-              #if defined(__has_include)
-              #if __has_include(<asm/cacheflush.h>)
-              #include <asm/cacheflush.h>
-              #else
-              extern void flush_icache_range(unsigned long start, unsigned long end);
-              #endif
-              #else
-              extern void flush_icache_range(unsigned long start, unsigned long end);
-              #endif
 
-              compat_header += '\n#include <linux/mount.h>\n#include <linux/fsnotify.h>\n#include <linux/fsnotify_backend.h>\n#include <linux/seccomp.h>\n#include <linux/file.h>\n#include <linux/dcache.h>\n#include <linux/security.h>\n#include <linux/ptrace.h>\n\n#undef strncpy_from_user_nofault\nstatic inline long strncpy_from_user_nofault(char *dst, const char __user *unsafe_addr, long count)\n{\n    return strncpy_from_user(dst, unsafe_addr, count);\n}\n\n#ifndef copy_to_kernel_nofault\nstatic inline long copy_to_kernel_nofault(void *dst, const void *src, size_t size)\n{\n    return probe_kernel_write(dst, src, size);\n}\n#endif\n\n#ifndef __pte_to_phys\n#define __pte_to_phys(pte) ((phys_addr_t)pte_pfn(pte) << PAGE_SHIFT)\n#endif\n\n#ifndef __flush_icache_range\n#define __flush_icache_range(start, end) flush_icache_range((unsigned long)(start), (unsigned long)(end))\n#endif\n\n#ifndef path_umount\nstatic inline int path_umount(struct path *path, int flags)\n{\n    return 0;\n}\n#endif\n\n#ifndef path_mount\nstatic inline int path_mount(const char *dev_name, struct path *path, const char *type_page, unsigned long flags, void *data_page)\n{\n    return 0;\n}\n#endif\n\n#ifndef security_inode_init_security_anon\nstatic inline int security_inode_init_security_anon(struct inode *inode, const struct qstr *name, const struct inode *context_inode)\n{\n    return 0;\n}\n#endif\n\n#ifndef alloc_file_pseudo\nstatic inline struct file *alloc_file_pseudo(struct inode *inode, struct vfsmount *mnt, const char *name, int flags, const struct file_operations *fops)\n{\n    return NULL;\n}\n#endif\n\n#ifndef fsnotify_add_inode_mark\nstatic inline int fsnotify_add_inode_mark(struct fsnotify_mark *mark, struct inode *inode, u32 mask, int allow_dups)\n{\n    return 0;\n}\n#endif\n\n#ifndef seccomp_filter_release\nstatic inline void seccomp_filter_release(struct task_struct *tsk)\n{\n}\n#endif\n\nstruct policydb;\nstruct filename_trans_datum;\nstruct filename_trans_key;\nstatic inline struct filename_trans_datum *policydb_filenametr_search(struct policydb *p, struct filename_trans_key *key) __attribute__((weak));\nstatic inline struct filename_trans_datum *policydb_filenametr_search(struct policydb *p, struct filename_trans_key *key) { return NULL; }\n\nstruct symtab;\nstatic inline void *symtab_search(struct symtab *s, const char *name) __attribute__((weak));\nstatic inline void *symtab_search(struct symtab *s, const char *name) { return NULL; }\n\nstruct sidtab;\nstruct sidtab_entry;\nstatic inline struct sidtab_entry *sidtab_search_entry(struct sidtab *s, u32 sid) __attribute__((weak));\nstatic inline struct sidtab_entry *sidtab_search_entry(struct sidtab *s, u32 sid) { return NULL; }\n\nstatic inline int sidtab_sid2str_get(struct sidtab *s, u32 sid, char **out, u32 *len) __attribute__((weak));\nstatic inline int sidtab_sid2str_get(struct sidtab *s, u32 sid, char **out, u32 *len) { return -EINVAL; }\n\nstatic inline void sidtab_sid2str_put(struct sidtab *s, const char *str, u32 len) __attribute__((weak));\nstatic inline void sidtab_sid2str_put(struct sidtab *s, const char *str, u32 len) {}\n\nlong __arm64_sys_close(const struct pt_regs *regs) __attribute__((weak));\nlong __arm64_sys_close(const struct pt_regs *regs)\n{\n    return sys_close((unsigned int)(regs ? regs->regs[0] : 0));\n}\n\nlong __arm64_sys_setns(const struct pt_regs *regs) __attribute__((weak));\nlong __arm64_sys_setns(const struct pt_regs *regs)\n{\n    return sys_setns(regs ? (int)regs->regs[0] : 0, regs ? (int)regs->regs[1] : 0);\n}\n\nlong __arm64_sys_unshare(const struct pt_regs *regs) __attribute__((weak));\nlong __arm64_sys_unshare(const struct pt_regs *regs)\n{\n    return sys_unshare(regs ? (unsigned long)regs->regs[0] : 0);\n}\n'
+              compat_header += '\n#include <linux/mount.h>\n#include <linux/fsnotify.h>\n#include <linux/fsnotify_backend.h>\n#include <linux/seccomp.h>\n#include <linux/file.h>\n#include <linux/dcache.h>\n#include <linux/security.h>\n#include <linux/ptrace.h>\n\n#undef strncpy_from_user_nofault\nstatic inline long strncpy_from_user_nofault(char *dst, const char __user *unsafe_addr, long count)\n{\n    return strncpy_from_user(dst, unsafe_addr, count);\n}\n\n#ifndef copy_to_kernel_nofault\nstatic inline long copy_to_kernel_nofault(void *dst, const void *src, size_t size)\n{\n    return probe_kernel_write(dst, src, size);\n}\n#endif\n\n#ifndef __pte_to_phys\n#define __pte_to_phys(pte) ((phys_addr_t)pte_pfn(pte) << PAGE_SHIFT)\n#endif\n\n#if defined(__has_include)\n#if __has_include(<asm/cacheflush.h>)\n#include <asm/cacheflush.h>\n#else\nextern void flush_icache_range(unsigned long start, unsigned long end);\n#endif\n#else\nextern void flush_icache_range(unsigned long start, unsigned long end);\n#endif\n\n#ifndef __flush_icache_range\n#define __flush_icache_range(start, end) flush_icache_range((unsigned long)(start), (unsigned long)(end))\n#endif\n\n#ifndef path_umount\nstatic inline int path_umount(struct path *path, int flags)\n{\n    return 0;\n}\n#endif\n\n#ifndef path_mount\nstatic inline int path_mount(const char *dev_name, struct path *path, const char *type_page, unsigned long flags, void *data_page)\n{\n    return 0;\n}\n#endif\n\n#ifndef security_inode_init_security_anon\nstatic inline int security_inode_init_security_anon(struct inode *inode, const struct qstr *name, const struct inode *context_inode)\n{\n    return 0;\n}\n#endif\n\n#ifndef alloc_file_pseudo\nstatic inline struct file *alloc_file_pseudo(struct inode *inode, struct vfsmount *mnt, const char *name, int flags, const struct file_operations *fops)\n{\n    return NULL;\n}\n#endif\n\n#ifndef fsnotify_add_inode_mark\nstatic inline int fsnotify_add_inode_mark(struct fsnotify_mark *mark, struct inode *inode, u32 mask, int allow_dups)\n{\n    return 0;\n}\n#endif\n\n#ifndef seccomp_filter_release\nstatic inline void seccomp_filter_release(struct task_struct *tsk)\n{\n}\n#endif\n\nstruct policydb;\nstruct filename_trans_datum;\nstruct filename_trans_key;\nstatic inline struct filename_trans_datum *policydb_filenametr_search(struct policydb *p, struct filename_trans_key *key) __attribute__((weak));\nstatic inline struct filename_trans_datum *policydb_filenametr_search(struct policydb *p, struct filename_trans_key *key) { return NULL; }\n\nstruct symtab;\nstatic inline void *symtab_search(struct symtab *s, const char *name) __attribute__((weak));\nstatic inline void *symtab_search(struct symtab *s, const char *name) { return NULL; }\n\nstruct sidtab;\nstruct sidtab_entry;\nstatic inline struct sidtab_entry *sidtab_search_entry(struct sidtab *s, u32 sid) __attribute__((weak));\nstatic inline struct sidtab_entry *sidtab_search_entry(struct sidtab *s, u32 sid) { return NULL; }\n\nstatic inline int sidtab_sid2str_get(struct sidtab *s, u32 sid, char **out, u32 *len) __attribute__((weak));\nstatic inline int sidtab_sid2str_get(struct sidtab *s, u32 sid, char **out, u32 *len) { return -EINVAL; }\n\nstatic inline void sidtab_sid2str_put(struct sidtab *s, const char *str, u32 len) __attribute__((weak));\nstatic inline void sidtab_sid2str_put(struct sidtab *s, const char *str, u32 len) {}\n\nlong __arm64_sys_close(const struct pt_regs *regs) __attribute__((weak));\nlong __arm64_sys_close(const struct pt_regs *regs)\n{\n    return sys_close((unsigned int)(regs ? regs->regs[0] : 0));\n}\n\nlong __arm64_sys_setns(const struct pt_regs *regs) __attribute__((weak));\nlong __arm64_sys_setns(const struct pt_regs *regs)\n{\n    return sys_setns(regs ? (int)regs->regs[0] : 0, regs ? (int)regs->regs[1] : 0);\n}\n\nlong __arm64_sys_unshare(const struct pt_regs *regs) __attribute__((weak));\nlong __arm64_sys_unshare(const struct pt_regs *regs)\n{\n    return sys_unshare(regs ? (unsigned long)regs->regs[0] : 0);\n}\n'
               for root, _, files in os.walk("drivers/kernelsu"):
                   if "include" in root:
                       hpath = os.path.join(root, "ksu_414_ld_compat.h")
