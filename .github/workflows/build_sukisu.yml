@@ -736,21 +736,28 @@ jobs:
           export ARCH=arm64
           export SUBARCH=arm64
           mkdir -p out
-          # CONFIG_FILE=$(find arch/arm64/configs -type f \( -iname "*16t*" -o -iname "*meizu*" -o -iname "*sm8150*" -o -iname "*sdm855*" \) | head -n 1)
+          CONFIG_FILE=$(find arch/arm64/configs -type f \( -iname "*16t*" -o -iname "*meizu*" -o -iname "*sm8150*" -o -iname "*sdm855*" \) | head -n 1)
           if [ -z "$CONFIG_FILE" ]; then
-            # CONFIG_FILE=$(find arch/arm64/configs -type f -name "*_defconfig" ! -name "defconfig" | head -n 1)
+            CONFIG_FILE=$(find arch/arm64/configs -type f -name "*_defconfig" ! -name "defconfig" | head -n 1)
           fi
           if [ -n "$CONFIG_FILE" ]; then
             CONFIG_REL=${CONFIG_FILE#arch/arm64/configs/}
-            # echo "Using config file: $CONFIG_FILE (target: $CONFIG_REL)"
-
+            echo "Using config file: $CONFIG_FILE (target: $CONFIG_REL)"
             make O=out "$CONFIG_REL" || make O=out alldefconfig
-          python3 -c "import os; [open(os.path.join(r, '.config'), 'a', encoding='utf-8').write('\\nCONFIG_SECTION_MISMATCH_WARN_ONLY=y\\n') for r, _, fs in os.walk('.') if '.config' in fs if 'CONFIG_SECTION_MISMATCH_WARN_ONLY=y' not in open(os.path.join(r, '.config'), encoding='utf-8', errors='ignore').read()]"
+            python3 - << 'CFG_EOF'
+            import os
+            for r, _, fs in os.walk('.'):
+                if '.config' in fs:
+                    p = os.path.join(r, '.config')
+                    txt = open(p, 'r', encoding='utf-8', errors='ignore').read()
+                    if 'CONFIG_SECTION_MISMATCH_WARN_ONLY=y' not in txt:
+                        with open(p, 'a', encoding='utf-8') as f:
+                            f.write('\nCONFIG_SECTION_MISMATCH_WARN_ONLY=y\n')
+            CFG_EOF
           else
             echo "No specific defconfig found, falling back to alldefconfig"
             make O=out alldefconfig
           fi
-
           for sym in FORTIFY_SOURCE EFI_STUB CC_STACKPROTECTOR_STRONG CC_STACKPROTECTOR_REGULAR GCC_PLUGINS VDSO; do
             sed -i "s/CONFIG_${sym}=y/# CONFIG_${sym} is not set/g" out/.config || true
             echo "# CONFIG_${sym} is not set" >> out/.config
