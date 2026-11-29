@@ -763,12 +763,12 @@ jobs:
 
           sed -i 's/# CONFIG_KPM is not set/CONFIG_KPM=y/g' out/.config || true
           echo 'CONFIG_KPM=y' >> out/.config
-          # (yes "" 2>/dev/null || true) | make O=out olddefconfig >/dev/null 2>&1 || (yes "" 2>/dev/null || true) | make O=out oldconfig >/dev/null 2>&1 || true
+          (yes "" 2>/dev/null || true) | make O=out olddefconfig >/dev/null 2>&1 || (yes "" 2>/dev/null || true) | make O=out oldconfig >/dev/null 2>&1 || true
           for sym in FORTIFY_SOURCE EFI_STUB CC_STACKPROTECTOR_STRONG CC_STACKPROTECTOR_REGULAR GCC_PLUGINS VDSO; do
             sed -i "s/CONFIG_${sym}=y/# CONFIG_${sym} is not set/g" out/.config || true
           done
           sed -i 's/YYLTYPE yylloc;/extern YYLTYPE yylloc;/g' scripts/dtc/dtc-lexer.l || true
-          make O=out -j`nproc` CC=aarch64-linux-gnu-gcc HOSTCC=gcc HOSTCFLAGS="-std=gnu89 -fcommon" KCFLAGS="-w -Wno-error" CROSS_COMPILE=aarch64-linux-gnu- prepare0
+          timeout -k 15s 900s make O=out -j`nproc` CC=aarch64-linux-gnu-gcc HOSTCC=gcc HOSTCFLAGS="-std=gnu89 -fcommon" KCFLAGS="-w -Wno-error" CROSS_COMPILE=aarch64-linux-gnu- prepare0 || { rc=$?; echo "prepare0 exited with code $rc"; find out -mmin -5 -maxdepth 4 2>/dev/null | tail -n 20; exit $rc; }
 
       - name: 6. 正式全速编译内核镜像并修复 vmlinux.lds 链接脚本
         run: |
