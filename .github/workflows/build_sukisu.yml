@@ -673,6 +673,87 @@ jobs:
               return txt
           for _p in ('drivers/kernelsu/include/util.h', 'drivers/kernelsu/util.h'):
               patch_file(_p, _fix_compat_header_text)
+              import os
+
+              compat_header = """#ifndef _KSU_414_LD_COMPAT_H
+              #define _KSU_414_LD_COMPAT_H
+              #include <linux/types.h>
+              #include <linux/uaccess.h>
+              #include <linux/mm.h>
+              #include <linux/sched.h>
+              #include <linux/fs.h>
+              #include <linux/cred.h>
+              #include <linux/string.h>
+              #include <linux/syscalls.h>
+
+              #ifndef copy_from_user_nofault
+              static inline long copy_from_user_nofault(void *dst, const void __user *src, size_t size)
+              {
+                  return probe_kernel_read(dst, (const void *)src, size);
+              }
+              #endif
+
+              #ifndef copy_to_user_nofault
+              static inline long copy_to_user_nofault(void __user *dst, const void *src, size_t size)
+              {
+                  return probe_kernel_write((void *)dst, src, size);
+              }
+              #endif
+
+              #ifndef strncpy_from_user_nofault
+              static inline long strncpy_from_user_nofault(char *dst, const char __user *unsafe_addr, long count)
+              {
+                  return strncpy_from_unsafe_user(dst, unsafe_addr, count);
+              }
+              #endif
+
+              #ifndef kvcalloc
+              static inline void *kvcalloc(size_t n, size_t size, gfp_t flags)
+              {
+                  return kvmalloc_array(n, size, flags | __GFP_ZERO);
+              }
+              #endif
+
+              #ifndef strscpy_pad
+              static inline ssize_t strscpy_pad(char *dest, const char *src, size_t count)
+              {
+                  size_t len = strlcpy(dest, src, count);
+                  if (count > len + 1)
+                      memset(dest + len + 1, 0, count - len - 1);
+                  return len;
+              }
+              #endif
+
+              #ifndef __arm64_sys_close
+              #ifdef __NR_close
+              #define __arm64_sys_close(regs) sys_close(regs)
+              #endif
+              #endif
+
+              #endif
+              """
+
+              for root, _, files in os.walk("drivers/kernelsu"):
+                  if "include" in root:
+                      hpath = os.path.join(root, "ksu_414_ld_compat.h")
+                      with open(hpath, "w", encoding="utf-8") as f:
+                          f.write(compat_header)
+                      print("Wrote 4.14 compat header:", hpath)
+
+              for root, _, files in os.walk("drivers/kernelsu"):
+                  for fn in files:
+                      if fn.endswith(".c"):
+                          p = os.path.join(root, fn)
+                          with open(p, "r", encoding="utf-8", errors="ignore") as f:
+                              s = f.read()
+                          inc = '#include "ksu_414_ld_compat.h"\n'
+                          if "ksu_414_ld_compat.h" not in s:
+                              s = inc + s
+                          s = s.replace("selinux_inode(", "((struct inode_security_struct *)")
+                          s = s.replace("selinux_cred(", "((struct task_security_struct *)")
+                          s = re.sub(r'\baudit_context\b', 'current->audit_context', s)
+                          with open(p, "w", encoding="utf-8") as f:
+                              f.write(s)
           for _root, _dirs, _files in os.walk('.', followlinks=True):
               for _fn in _files:
                   if not _fn.endswith('.h'):
@@ -722,9 +803,8 @@ jobs:
             CONFIG_REL=${CONFIG_FILE#arch/arm64/configs/}
             echo "Using config file: $CONFIG_FILE (target: $CONFIG_REL)"
 
-            python3 -c "import os; [open(os.path.join(r, '.config'), 'r+', encoding='utf-8', errors='ignore').__enter__() for r, _, fs in os.walk('.') if '.config' in fs]"
             make O=out "$CONFIG_REL" || make O=out alldefconfig
-          python3 -c "import os; [open(os.path.join(r, '.config'), 'a', encoding='utf-8').write('\nCONFIG_SECTION_MISMATCH_WARN_ONLY=y\n') for r, _, fs in os.walk('.') if '.config' in fs if 'CONFIG_SECTION_MISMATCH_WARN_ONLY=y' not in open(os.path.join(r, '.config'), encoding='utf-8', errors='ignore').read()]"
+          python3 -c "import os; [open(os.path.join(r, '.config'), 'a', encoding='utf-8').write('\\nCONFIG_SECTION_MISMATCH_WARN_ONLY=y\\n') for r, _, fs in os.walk('.') if '.config' in fs if 'CONFIG_SECTION_MISMATCH_WARN_ONLY=y' not in open(os.path.join(r, '.config'), encoding='utf-8', errors='ignore').read()]"
           else
             echo "No specific defconfig found, falling back to alldefconfig"
             make O=out alldefconfig
