@@ -340,17 +340,30 @@ jobs:
               s = re.sub(r'(#define\s+ksu_security_validate_transition_compat\([^)]*\))[^\n]*', r'\1 security_validate_transition(__VA_ARGS__)', s)
               return s
           def fix_ipa_c(s):
-              m = re.search(r'(?ms)(int\s+ipa3_write\b.*?)(?=\n(?:static\s+|int\s+|void\s+|ssize_t\s+|long\s+|unsigned\s+))', s)
+              m = re.search(r'\bipa3_write\s*\([^;{}]*\)\s*\{', s)
               if not m:
                   return s
-              fn_start, fn_end = m.start(1), m.end(1)
-              fn = s[fn_start:fn_end]
-              new_fn = re.sub(
-                  r'copy_from_user\(\s*([^,]+?)\s*,\s*([^,]+?)\s*,\s*([^\)]+?)\s*\)',
-                  lambda cm: f'copy_from_user({cm.group(1)}, {cm.group(2)}, ({cm.group(3)}) > sizeof(*({cm.group(1)})) ? sizeof(*({cm.group(1)})) : ({cm.group(3)}))' if 'sizeof' not in cm.group(3) else cm.group(0),
-                  fn,
-              )
-              return s[:fn_start] + new_fn + s[fn_end:]
+              brace_idx = m.end() - 1
+              depth = 0
+              end_idx = len(s)
+              for k in range(brace_idx, len(s)):
+                  if s[k] == '{':
+                      depth += 1
+                  elif s[k] == '}':
+                      depth -= 1
+                      if depth == 0:
+                          end_idx = k + 1
+                          break
+              body = s[brace_idx:end_idx]
+              def _clamp_cfu(cm):
+                  dst = cm.group(1).strip()
+                  src = cm.group(2).strip()
+                  cnt = cm.group(3).strip()
+                  if 'sizeof' in cnt:
+                      return cm.group(0)
+                  return f'copy_from_user({dst}, {src}, ({cnt}) > sizeof(*({dst})) ? sizeof(*({dst})) : ({cnt}))'
+              new_body = re.sub(r'(?s)copy_from_user\(\s*([^,]+?)\s*,\s*([^,]+?)\s*,\s*([^\)]+?)\s*\)', _clamp_cfu, body)
+              return s[:brace_idx] + new_body + s[end_idx:]
           patch_file('drivers/platform/msm/ipa/ipa_v3/ipa.c', fix_ipa_c)
           def fix_avc_spoof_c(s: str) -> str:
               s = re.sub(r'\bpr_(info|warn|err|notice|debug)_ratelimited\s*\(', r'pr_\1(', s)
