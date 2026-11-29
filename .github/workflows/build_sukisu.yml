@@ -736,13 +736,13 @@ jobs:
           export ARCH=arm64
           export SUBARCH=arm64
           mkdir -p out
-          CONFIG_FILE=$(find arch/arm64/configs -type f \( -iname "*16t*" -o -iname "*meizu*" -o -iname "*sm8150*" -o -iname "*sdm855*" \) | head -n 1)
+          # CONFIG_FILE=$(find arch/arm64/configs -type f \( -iname "*16t*" -o -iname "*meizu*" -o -iname "*sm8150*" -o -iname "*sdm855*" \) | head -n 1)
           if [ -z "$CONFIG_FILE" ]; then
-            CONFIG_FILE=$(find arch/arm64/configs -type f -name "*_defconfig" ! -name "defconfig" | head -n 1)
+            # CONFIG_FILE=$(find arch/arm64/configs -type f -name "*_defconfig" ! -name "defconfig" | head -n 1)
           fi
           if [ -n "$CONFIG_FILE" ]; then
             CONFIG_REL=${CONFIG_FILE#arch/arm64/configs/}
-            echo "Using config file: $CONFIG_FILE (target: $CONFIG_REL)"
+            # echo "Using config file: $CONFIG_FILE (target: $CONFIG_REL)"
 
             make O=out "$CONFIG_REL" || make O=out alldefconfig
           python3 -c "import os; [open(os.path.join(r, '.config'), 'a', encoding='utf-8').write('\\nCONFIG_SECTION_MISMATCH_WARN_ONLY=y\\n') for r, _, fs in os.walk('.') if '.config' in fs if 'CONFIG_SECTION_MISMATCH_WARN_ONLY=y' not in open(os.path.join(r, '.config'), encoding='utf-8', errors='ignore').read()]"
@@ -765,7 +765,7 @@ jobs:
 
           sed -i 's/# CONFIG_KPM is not set/CONFIG_KPM=y/g' out/.config || true
           echo 'CONFIG_KPM=y' >> out/.config
-          (yes "" 2>/dev/null || true) | make O=out olddefconfig >/dev/null 2>&1 || (yes "" 2>/dev/null || true) | make O=out oldconfig >/dev/null 2>&1 || true
+          # (yes "" 2>/dev/null || true) | make O=out olddefconfig >/dev/null 2>&1 || (yes "" 2>/dev/null || true) | make O=out oldconfig >/dev/null 2>&1 || true
           for sym in FORTIFY_SOURCE EFI_STUB CC_STACKPROTECTOR_STRONG CC_STACKPROTECTOR_REGULAR GCC_PLUGINS VDSO; do
             sed -i "s/CONFIG_${sym}=y/# CONFIG_${sym} is not set/g" out/.config || true
           done
@@ -780,7 +780,7 @@ jobs:
             printf "#include <asm-generic/sizes.h>\n" > arch/arm64/include/asm/sizes.h
           fi
           rm -f arch/arm64/kernel/vmlinux.lds
-          KBUILD_ARGS=(
+          # KBUILD_ARGS=(
             O=out
             -j`nproc`
             CC=aarch64-linux-gnu-gcc
@@ -788,17 +788,29 @@ jobs:
             HOSTCFLAGS="-std=gnu89 -fcommon"
             HOSTLDFLAGS="-fcommon"
             CROSS_COMPILE=aarch64-linux-gnu-
-            def _balance_pp(content: str) -> str:
+            # def _balance_pp(content: str) -> str:
                 depth = 0
-                for line in content.splitlines():
-                    s = line.strip()
-                    if re.match(r'^#(if|ifdef|ifndef)\b', s):
+                # for line in content.splitlines():
+                    # s = line.strip()
+                    # if re.match(r'^#(if|ifdef|ifndef)\b', s):
                         depth += 1
-                    elif re.match(r'^#endif\b', s):
-                        depth = max(0, depth - 1)
+                    # elif re.match(r'^#endif\b', s):
+                        # depth = max(0, depth - 1)
                 if depth > 0:
-                    content = content.rstrip() + "\n" + ("\n".join(["#endif"] * depth)) + "\n"
+                    # content = content.rstrip() + "\n" + ("\n".join(["#endif"] * depth)) + "\n"
                 return content
+            # def _balance_pp_str(s):
+                # _ls = s.splitlines()
+                _d = 0
+                for _l in _ls:
+                    # _t = _l.strip()
+                    # if re.match(r'^#(if|ifdef|ifndef)\b', _t): _d += 1
+                    # elif re.match(r'^#endif\b', _t): _d = max(0, _d - 1)
+                # if _d > 0: _ls.extend(['#endif'] * _d)
+                # _r = '\n'.join(_ls)
+                if '_SUKISU_COMPAT_H' not in _r:
+                    _r = '#ifndef _SUKISU_COMPAT_H\n#define _SUKISU_COMPAT_H\n' + _r + '\n#endif\n'
+                return _r
             KCFLAGS="-w -Wno-error -include linux/sukisu_compat.h -include linux/sched.h -DCLONE_VM=0x100 -DCLONE_FS=0x200 -DCLONE_FILES=0x400 -DCLONE_SIGHAND=0x800 -DCLONE_NEWNS=0x20000 -DCLONE_SYSVSEM=0x40000"
             CONFIG_NO_ERROR_ON_MISMATCH=y
           )
@@ -822,7 +834,7 @@ jobs:
               arch/arm64/kernel/vmlinux.lds.S -o out/arch/arm64/kernel/vmlinux.lds || true
           fi
           if [ -s out/arch/arm64/kernel/vmlinux.lds ]; then
-            awk '!/^[[:space:]]*(#|$|extern |typedef |__attribute__)/' out/arch/arm64/kernel/vmlinux.lds > /tmp/vmlinux.lds.clean && mv /tmp/vmlinux.lds.clean out/arch/arm64/kernel/vmlinux.lds || true
+            # awk '!/^[[:space:]]*(#|$|extern |typedef |__attribute__)/' out/arch/arm64/kernel/vmlinux.lds > /tmp/vmlinux.lds.clean && mv /tmp/vmlinux.lds.clean out/arch/arm64/kernel/vmlinux.lds || true
             cp out/arch/arm64/kernel/vmlinux.lds arch/arm64/kernel/vmlinux.lds
           fi
           make "${KBUILD_ARGS[@]}"
