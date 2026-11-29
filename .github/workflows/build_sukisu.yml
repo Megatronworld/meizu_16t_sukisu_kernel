@@ -748,8 +748,8 @@ jobs:
                           inc = '#include "ksu_414_ld_compat.h"\n'
                           if "ksu_414_ld_compat.h" not in s:
                               s = inc + s
-                          s = re.sub(r"\b(?<!ksu_)selinux_inode\s*\(", "((struct inode_security_struct *)(", s)
-                          s = re.sub(r"\b(?<!ksu_)selinux_cred\s*\(", "((struct task_security_struct *)(", s)
+                          s = re.sub(r"\b(?<!ksu_)selinux_inode\s*\(([^)]*)\)", r"((struct inode_security_struct *)((\1)->i_security))", s)
+                          s = re.sub(r"\b(?<!ksu_)selinux_cred\s*\(([^)]*)\)", r"((struct task_security_struct *)((\1)->security))", s)
                           s = re.sub(r'\baudit_context\b', 'current->audit_context', s)
                           with open(p, "w", encoding="utf-8") as f:
                               f.write(s)
