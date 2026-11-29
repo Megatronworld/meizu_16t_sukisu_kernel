@@ -750,7 +750,7 @@ jobs:
                               s = inc + s
                           s = re.sub(r"\b(?<!ksu_)selinux_inode\s*\(([^)]*)\)", r"((struct inode_security_struct *)((\1)->i_security))", s)
                           s = re.sub(r"\b(?<!ksu_)selinux_cred\s*\(([^)]*)\)", r"((struct task_security_struct *)((\1)->security))", s)
-                          s = re.sub(r'\baudit_context\b', 'current->audit_context', s)
+                          s = re.sub(r'\b(current->)*audit_context(\s*\(\))?', 'current->audit_context', s)
                           with open(p, "w", encoding="utf-8") as f:
                               f.write(s)
           for _root, _dirs, _files in os.walk('.', followlinks=True):
