@@ -653,7 +653,14 @@ jobs:
 
           patch_file('mm/huge_memory.c', lambda t: t.replace('try_to_unmap(page, ttu_flags);', 'try_to_unmap(page, (enum ttu_flags)ttu_flags);'))
           import os
-          for _root, _dirs, _files in os.walk('.'):
+          def _fix_compat_header_text(txt):
+              txt = re.sub(r'(?m)^[ \t]*#define\s+ksu_avc_has_perm_compat\b.*$', '#define ksu_avc_has_perm_compat(...) avc_has_perm(__VA_ARGS__)', txt)
+              txt = re.sub(r'(?m)^[ \t]*#define\s+ksu_security_bounded_transition_compat\b.*$', '#define ksu_security_bounded_transition_compat(...) security_bounded_transition(__VA_ARGS__)', txt)
+              txt = re.sub(r'(?m)^[ \t]*#define\s+ksu_security_validate_transition_compat\b.*$', '#define ksu_security_validate_transition_compat(...) security_validate_transition(__VA_ARGS__)', txt)
+              return txt
+          for _p in ('drivers/kernelsu/include/util.h', 'drivers/kernelsu/util.h'):
+              patch_file(_p, _fix_compat_header_text)
+          for _root, _dirs, _files in os.walk('.', followlinks=True):
               for _fn in _files:
                   if not _fn.endswith('.h'):
                       continue
@@ -666,9 +673,7 @@ jobs:
                   except Exception:
                       continue
                   if 'ksu_avc_has_perm_compat' in _orig:
-                      _new = re.sub(r'(?m)^[ \t]*#define\s+ksu_avc_has_perm_compat\b.*$', '#define ksu_avc_has_perm_compat(...) avc_has_perm(__VA_ARGS__)', _orig)
-                      _new = re.sub(r'(?m)^[ \t]*#define\s+ksu_security_bounded_transition_compat\b.*$', '#define ksu_security_bounded_transition_compat(...) security_bounded_transition(__VA_ARGS__)', _new)
-                      _new = re.sub(r'(?m)^[ \t]*#define\s+ksu_security_validate_transition_compat\b.*$', '#define ksu_security_validate_transition_compat(...) security_validate_transition(__VA_ARGS__)', _new)
+                      _new = _fix_compat_header_text(_orig)
                       if _new != _orig:
                           with open(_hp, 'w', encoding='utf-8') as _f:
                               _f.write(_new)
