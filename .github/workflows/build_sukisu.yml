@@ -499,10 +499,12 @@ jobs:
                   r'n\s*=\s*db->te_avtab\.htable\[([^\]]+)\]',
                   r'n = (struct avtab_node *)ksu_414_flex_get_ptr(&db->te_avtab.htable[\1], 0)',
                   s,
+              )
               s = re.sub(
                   r'db->te_avtab\.htable\[([^\]]+)\]\s*=\s*([^;]+);',
                   r'ksu_414_flex_put_ptr(&db->te_avtab.htable[\1], 0, \2);',
-                  s,))
+                  s,
+              )
               s = re.sub(
                   r'removed\.htable\[0\]\s*=\s*([^;]+);',
                   r'(void)(\1);',
