@@ -252,6 +252,31 @@ jobs:
         run: |
           sed -i 's/^YYLTYPE yylloc;/extern YYLTYPE yylloc;/' scripts/dtc/dtc-lexer.lex.c 2>/dev/null || true
           python3 -c "
+          import os, subprocess, sys
+          p = 'scripts/gcc-wrapper.py'
+          if os.path.exists(p):
+              code = """#!/usr/bin/env python3
+          import os, subprocess, sys
+          def main():
+              args = sys.argv[1:]
+              if not args:
+                  return 1
+              if os.path.basename(args[0]).startswith('gcc-wrapper'):
+                  args = args[1:]
+              res = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+              if res.stdout:
+                  sys.stdout.buffer.write(res.stdout)
+                  sys.stdout.buffer.flush()
+              if res.stderr:
+                  sys.stderr.buffer.write(res.stderr)
+                  sys.stderr.buffer.flush()
+              return res.returncode
+          if __name__ == '__main__':
+              sys.exit(main())
+          """
+              open(p, 'w', encoding='utf-8').write(code)
+          "
+          python3 -c "
           import os, re
           p = 'scripts/gcc-wrapper.py'
           if os.path.exists(p):
