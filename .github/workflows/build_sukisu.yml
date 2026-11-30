@@ -254,7 +254,6 @@ jobs:
           if [ -f scripts/gcc-wrapper.py ]; then python3 -c "import base64; open('scripts/gcc-wrapper.py', 'wb').write(base64.b64decode('IyEvdXNyL2Jpbi9lbnYgcHl0aG9uMwppbXBvcnQgb3MsIHN1YnByb2Nlc3MsIHN5cwoKZGVmIG1haW4oKToKICAgIGFyZ3MgPSBzeXMuYXJndlsxOl0KICAgIGlmIG5vdCBhcmdzOgogICAgICAgIHJldHVybiAxCiAgICBpZiBvcy5wYXRoLmJhc2VuYW1lKGFyZ3NbMF0pLnN0YXJ0c3dpdGgoJ2djYy13cmFwcGVyJyk6CiAgICAgICAgYXJncyA9IGFyZ3NbMTpdCiAgICByZXMgPSBzdWJwcm9jZXNzLnJ1bihhcmdzLCBzdGRvdXQ9c3VicHJvY2Vzcy5QSVBFLCBzdGRlcnI9c3VicHJvY2Vzcy5QSVBFKQogICAgaWYgcmVzLnN0ZG91dDoKICAgICAgICBzeXMuc3Rkb3V0LmJ1ZmZlci53cml0ZShyZXMuc3Rkb3V0KQogICAgICAgIHN5cy5zdGRvdXQuYnVmZmVyLmZsdXNoKCkKICAgIGlmIHJlcy5zdGRlcnI6CiAgICAgICAgc3lzLnN0ZGVyci5idWZmZXIud3JpdGUocmVzLnN0ZGVycikKICAgICAgICBzeXMuc3RkZXJyLmJ1ZmZlci5mbHVzaCgpCiAgICByZXR1cm4gcmVzLnJldHVybmNvZGUKCmlmIF9fbmFtZV9fID09ICdfX21haW5fXyc6CiAgICBzeXMuZXhpdChtYWluKCkpCg=='))" && chmod +x scripts/gcc-wrapper.py; fi
           python3 -c "
           import os, subprocess, sys
-          p = 'scripts/gcc-wrapper.py'
           if os.path.exists(p):
               code = """#!/usr/bin/env python3
           import os, subprocess, sys
@@ -279,7 +278,6 @@ jobs:
           "
           python3 -c "
           import os, re
-          p = 'scripts/gcc-wrapper.py'
           if os.path.exists(p):
               txt = open(p, 'r', encoding='utf-8', errors='ignore').read()
               txt = re.sub(r'print\s*>>\s*sys\.stderr\s*,\s*(.+?)(?:,)?\s*$', r'sys.stderr.write(str(\1))', txt, flags=re.M)
