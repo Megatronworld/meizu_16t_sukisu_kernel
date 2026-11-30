@@ -793,7 +793,7 @@ jobs:
           if [ -f scripts/dtc/dtc-lexer.l ]; then sed -i 's/\bYYLTYPE\s\+yylloc\s*;/extern YYLTYPE yylloc;/g' scripts/dtc/dtc-lexer.l || true; fi
           if command -v flex >/dev/null 2>&1 && [ -f scripts/dtc/dtc-lexer.l ]; then flex -o scripts/dtc/dtc-lexer.lex.c scripts/dtc/dtc-lexer.l && sed -i 's/\bYYLTYPE\s\+yylloc\s*;/extern YYLTYPE yylloc;/g' scripts/dtc/dtc-lexer.lex.c || true; fi
           if command -v bison >/dev/null 2>&1 && [ -f scripts/dtc/dtc-parser.y ]; then bison -d -o scripts/dtc/dtc-parser.tab.c scripts/dtc/dtc-parser.y || true; fi
-          timeout -k 15s 900s make CROSS_COMPILE=aarch64-linux-gnu- CC=aarch64-linux-gnu- O=out -j`nproc` HOSTCC=gcc HOSTCFLAGS="-std=gnu89 -fcommon" KCFLAGS="-w -Wno-error" prepare0 || { rc=$?; echo "prepare0 exited with code $rc"; find out -mmin -5 -maxdepth 4 2>/dev/null | tail -n 20; exit $rc; }
+          timeout -k 15s 900s make CROSS_COMPILE=aarch64-linux-gnu- CC=aarch64-linux-gnu-gcc O=out -j`nproc` HOSTCC=gcc HOSTCFLAGS="-std=gnu89 -fcommon" KCFLAGS="-w -Wno-error" prepare0 || { rc=$?; echo "prepare0 exited with code $rc"; find out -mmin -5 -maxdepth 4 2>/dev/null | tail -n 20; exit $rc; }
 
       - name: 6. 正式全速编译内核镜像并修复 vmlinux.lds 链接脚本
         run: |
