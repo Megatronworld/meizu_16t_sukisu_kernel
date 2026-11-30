@@ -1,6 +1,6 @@
-name: Build Meizu 16T Pure SukiSU Kernel (V268)
-true:
+'on':
   workflow_dispatch: null
+name: Build Meizu 16T Pure SukiSU Kernel (V268)
 jobs:
   build:
     runs-on: ubuntu-latest
