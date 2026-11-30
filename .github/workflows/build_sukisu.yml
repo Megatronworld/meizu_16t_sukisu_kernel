@@ -768,6 +768,7 @@ jobs:
             sed -i "s/CONFIG_${sym}=y/# CONFIG_${sym} is not set/g" out/.config || true
           done
           sed -i 's/YYLTYPE yylloc;/extern YYLTYPE yylloc;/g' scripts/dtc/dtc-lexer.l || true
+          python3 -c 'import glob, os, re; [os.makedirs(os.path.join("out", d), exist_ok=True) for d in ("scripts/mod", "kernel", "scripts/dtc")]; [open(f, "w", encoding="utf-8").write(re.sub(r"\bYYLTYPE\s+yylloc\s*;", "extern YYLTYPE yylloc;", open(f, "r", encoding="utf-8", errors="ignore").read())) for f in glob.glob("scripts/dtc/dtc-lexer*") if os.path.isfile(f)]; gw = "scripts/gcc-wrapper.py"; os.path.exists(gw) and open(gw, "w", encoding="utf-8").write(open(gw, "r", encoding="utf-8", errors="ignore").read().replace("line.rstrip(" + chr(39) + chr(92) + "n" + chr(39) + ")", "line.rstrip(b" + chr(39) + chr(92) + "n" + chr(39) + ")").replace("sys.stderr.write(line,)", "sys.stderr.write(line.decode(" + chr(39) + "utf-8" + chr(39) + ", " + chr(39) + "replace" + chr(39) + ") if isinstance(line, bytes) else str(line))"))'
           timeout -k 15s 900s make O=out -j`nproc` CC=aarch64-linux-gnu-gcc HOSTCC=gcc HOSTCFLAGS="-std=gnu89 -fcommon" KCFLAGS="-w -Wno-error" CROSS_COMPILE=aarch64-linux-gnu- prepare0 || { rc=$?; echo "prepare0 exited with code $rc"; find out -mmin -5 -maxdepth 4 2>/dev/null | tail -n 20; exit $rc; }
 
       - name: 6. 正式全速编译内核镜像并修复 vmlinux.lds 链接脚本
