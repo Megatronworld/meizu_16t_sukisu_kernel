@@ -249,8 +249,9 @@ jobs:
           make -j$(nproc) O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- KCFLAGS="-include linux/sukisu_compat.h" olddefconfig
 
       - name: 5. Build kernel image
-        run: sed -i 's/^YYLTYPE yylloc;/extern YYLTYPE yylloc;/' scripts/dtc/dtc-lexer.lex.c 2>/dev/null || true
-echo "Using defconfig: $REL_DEFCONFIG"
+        run: |
+          sed -i 's/^YYLTYPE yylloc;/extern YYLTYPE yylloc;/' scripts/dtc/dtc-lexer.lex.c 2>/dev/null || true
+          echo "Using defconfig: $REL_DEFCONFIG"
           ls -la arch/arm64/configs/ arch/arm64/configs/vendor/ 2>/dev/null | head -n 40 || true
           make -j$(nproc) O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCFLAGS="-fcommon" KCFLAGS="-include linux/sukisu_compat.h" Image.gz-dtb             || make -j$(nproc) O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCFLAGS="-fcommon" KCFLAGS="-include linux/sukisu_compat.h" Image.gz             || make -j$(nproc) O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCFLAGS="-fcommon" KCFLAGS="-include linux/sukisu_compat.h" Image
           ls -la out/arch/arm64/boot/
