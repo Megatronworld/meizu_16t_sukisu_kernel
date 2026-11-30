@@ -734,7 +734,7 @@ jobs:
       - name: 5. 智能匹配配置与绝对纯净的 prepare0 预生成
         run: |
           export ARCH=arm64
-          python3 -c 'import os, re, shutil; gw = "scripts/gcc-wrapper.py"; os.path.exists(gw) and open(gw, "w", encoding="utf-8").write(open(gw, "r", encoding="utf-8", errors="ignore").read().replace("line.rstrip(" + chr(39) + chr(92) + "n" + chr(39) + ")", "line.rstrip(b" + chr(39) + chr(92) + "n" + chr(39) + ")").replace("sys.stderr.write(line,)", "sys.stderr.write(line.decode(" + chr(39) + "utf-8" + chr(39) + ", " + chr(39) + "replace" + chr(39) + ") if isinstance(line, bytes) else str(line))")); [open(f, "w", encoding="utf-8").write(re.sub(r"\bYYLTYPE\s+yylloc\s*;", "extern YYLTYPE yylloc;", open(f, "r", encoding="utf-8", errors="ignore").read())) for f in ("scripts/dtc/dtc-lexer.l", "scripts/dtc/dtc-lexer.lex.c") if os.path.exists(f)]; w = shutil.which("aarch64-linux-gnu-gcc"); cands = ([os.path.dirname(w)] if w else []) + [d for d in ("/usr/bin", "/usr/local/bin", "/opt/toolchains/bin", "/home/runner/toolchain/bin") if os.path.isfile(os.path.join(d, "aarch64-linux-gnu-gcc"))]; cands and open(os.environ.get("GITHUB_ENV", "/dev/null"), "a", encoding="utf-8").write("PATH=" + ":".join(dict.fromkeys(cands)) + ":" + os.environ.get("PATH", "") + chr(10))'
+          git checkout -- scripts/dtc/dtc-lexer.l scripts/dtc/dtc-parser.y 2>/dev/null || true, "scripts/dtc/dtc-lexer.lex.c") if os.path.exists(f)]; w = shutil.which("aarch64-linux-gnu-gcc"); cands = ([os.path.dirname(w)] if w else []) + [d for d in ("/usr/bin", "/usr/local/bin", "/opt/toolchains/bin", "/home/runner/toolchain/bin") if os.path.isfile(os.path.join(d, "aarch64-linux-gnu-gcc"))]; cands and open(os.environ.get("GITHUB_ENV", "/dev/null"), "a", encoding="utf-8").write("PATH=" + ":".join(dict.fromkeys(cands)) + ":" + os.environ.get("PATH", "") + chr(10))'
           export SUBARCH=arm64
           mkdir -p out
           CONFIG_FILE=$(find arch/arm64/configs -type f \( -iname "*16t*" -o -iname "*meizu*" -o -iname "*sm8150*" -o -iname "*sdm855*" \) | head -n 1)
@@ -769,7 +769,7 @@ jobs:
           done
           git checkout -- scripts/dtc/dtc-lexer.l scripts/dtc/dtc-parser.y 2>/dev/null || true
           python3 -c 'import glob, os, re; [os.makedirs(os.path.join("out", d), exist_ok=True) for d in ("scripts/mod", "kernel", "scripts/dtc")]; [open(f, "w", encoding="utf-8").write(re.sub(r"\bYYLTYPE\s+yylloc\s*;", "extern YYLTYPE yylloc;", open(f, "r", encoding="utf-8", errors="ignore").read())) for f in glob.glob("scripts/dtc/dtc-lexer*") if os.path.isfile(f)]; gw = "scripts/gcc-wrapper.py"; os.path.exists(gw) and open(gw, "w", encoding="utf-8").write(open(gw, "r", encoding="utf-8", errors="ignore").read().replace("line.rstrip(" + chr(39) + chr(92) + "n" + chr(39) + ")", "line.rstrip(b" + chr(39) + chr(92) + "n" + chr(39) + ")").replace("sys.stderr.write(line,)", "sys.stderr.write(line.decode(" + chr(39) + "utf-8" + chr(39) + ", " + chr(39) + "replace" + chr(39) + ") if isinstance(line, bytes) else str(line))"))'
-          python3 -c "import os, re, shutil, subprocess; (not (shutil.which('flex') and shutil.which('bison'))) and subprocess.run(['bash', '-c', '(sudo apt-get update -qq && sudo apt-get install -y -qq flex bison) || true'], check=False); [os.remove(p) for p in ('scripts/dtc/dtc-lexer.lex.c', 'scripts/dtc/dtc-parser.tab.c', 'scripts/dtc/dtc-parser.tab.h', 'out/scripts/dtc/dtc-lexer.lex.c', 'out/scripts/dtc/dtc-parser.tab.c', 'out/scripts/dtc/dtc-parser.tab.h') if os.path.exists(p)]; lexer_l = 'scripts/dtc/dtc-lexer.l'; os.path.isfile(lexer_l) and open(lexer_l, 'w', encoding='utf-8').write(re.sub(r'\bYYLTYPE\s+yylloc\s*;', 'extern YYLTYPE yylloc;', open(lexer_l, 'r', encoding='utf-8', errors='ignore').read())); gw = 'scripts/gcc-wrapper.py'; os.path.isfile(gw) and ('sys.argv[1:]' not in open(gw, 'r', encoding='utf-8', errors='ignore').read()) and (subprocess.run(['bash', '-c', 'echo aW1wb3J0IG9zLCBzdWJwcm9jZXNzLCBzeXMKY21kID0gc3lzLmFyZ3ZbMTpdCnAgPSBzdWJwcm9jZXNzLlBvcGVuKGNtZCwgc3Rkb3V0PXN1YnByb2Nlc3MuUElQRSwgc3RkZXJyPXN1YnByb2Nlc3MuUElQRSkgaWYgY21kIGVsc2UgTm9uZQpvdXQsIGVyciA9IHAuY29tbXVuaWNhdGUoKSBpZiBwIGVsc2UgKGInJywgYicnKQpvdXQgYW5kIHN5cy5zdGRvdXQuYnVmZmVyLndyaXRlKG91dCkKZXJyIGFuZCBzeXMuc3RkZXJyLmJ1ZmZlci53cml0ZShlcnIpCnN5cy5leGl0KHAucmV0dXJuY29kZSBpZiBwIGVsc2UgMSkK | base64 -d > scripts/gcc-wrapper.py'], check=True) or os.chmod(gw, 0o755))"
+          git checkout -- scripts/dtc/dtc-lexer.l scripts/dtc/dtc-parser.y 2>/dev/null || true, 'scripts/dtc/dtc-parser.tab.c', 'scripts/dtc/dtc-parser.tab.h', 'out/scripts/dtc/dtc-lexer.lex.c', 'out/scripts/dtc/dtc-parser.tab.c', 'out/scripts/dtc/dtc-parser.tab.h') if os.path.exists(p)]; lexer_l = 'scripts/dtc/dtc-lexer.l'; os.path.isfile(lexer_l) and open(lexer_l, 'w', encoding='utf-8').write(re.sub(r'\bYYLTYPE\s+yylloc\s*;', 'extern YYLTYPE yylloc;', open(lexer_l, 'r', encoding='utf-8', errors='ignore').read())); gw = 'scripts/gcc-wrapper.py'; os.path.isfile(gw) and ('sys.argv[1:]' not in open(gw, 'r', encoding='utf-8', errors='ignore').read()) and (subprocess.run(['bash', '-c', 'echo aW1wb3J0IG9zLCBzdWJwcm9jZXNzLCBzeXMKY21kID0gc3lzLmFyZ3ZbMTpdCnAgPSBzdWJwcm9jZXNzLlBvcGVuKGNtZCwgc3Rkb3V0PXN1YnByb2Nlc3MuUElQRSwgc3RkZXJyPXN1YnByb2Nlc3MuUElQRSkgaWYgY21kIGVsc2UgTm9uZQpvdXQsIGVyciA9IHAuY29tbXVuaWNhdGUoKSBpZiBwIGVsc2UgKGInJywgYicnKQpvdXQgYW5kIHN5cy5zdGRvdXQuYnVmZmVyLndyaXRlKG91dCkKZXJyIGFuZCBzeXMuc3RkZXJyLmJ1ZmZlci53cml0ZShlcnIpCnN5cy5leGl0KHAucmV0dXJuY29kZSBpZiBwIGVsc2UgMSkK | base64 -d > scripts/gcc-wrapper.py'], check=True) or os.chmod(gw, 0o755))"
           missing_pkgs=""
           command -v aarch64-linux-gnu-gcc >/dev/null 2>&1 || missing_pkgs="$missing_pkgs gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu"
           command -v flex >/dev/null 2>&1 || missing_pkgs="$missing_pkgs flex"
@@ -804,14 +804,18 @@ jobs:
           fi
           rm -f arch/arm64/kernel/vmlinux.lds
           KBUILD_ARGS=(
-            )
+            -j$(nproc)
             O=out
-            make O=out -j`nproc`
+            ARCH=arm64
+            SUBARCH=arm64
+            CROSS_COMPILE=aarch64-linux-gnu-
             CC=aarch64-linux-gnu-gcc
             HOSTCC=gcc
             HOSTCFLAGS="-std=gnu89 -fcommon"
             HOSTLDFLAGS="-fcommon"
-            CROSS_COMPILE=aarch64-linux-gnu-
+            KCFLAGS="-w -Wno-error -include linux/sukisu_compat.h -include linux/sched.h -DCLONE_VM=0x100 -DCLONE_FS=0x200 -DCLONE_FILES=0x400 -DCLONE_SIGHAND=0x800 -DCLONE_NEWNS=0x20000 -DCLONE_SYSVSEM=0x40000"
+            CONFIG_NO_ERROR_ON_MISMATCH=y
+          )
             # def _balance_pp(content: str) -> str:
                 depth = 0
                 # for line in content.splitlines():
@@ -838,6 +842,14 @@ jobs:
             KCFLAGS="-w -Wno-error -include linux/sukisu_compat.h -include linux/sched.h -DCLONE_VM=0x100 -DCLONE_FS=0x200 -DCLONE_FILES=0x400 -DCLONE_SIGHAND=0x800 -DCLONE_NEWNS=0x20000 -DCLONE_SYSVSEM=0x40000"
             CONFIG_NO_ERROR_ON_MISMATCH=y
           )
+          rm -rf out/scripts/dtc
+          mkdir -p out/scripts/dtc
+          if [ -f scripts/dtc/dtc-parser.y ] && command -v bison >/dev/null 2>&1; then
+            bison -d -b out/scripts/dtc/dtc-parser -o out/scripts/dtc/dtc-parser.tab.c scripts/dtc/dtc-parser.y || true
+          fi
+          if [ -f scripts/dtc/dtc-lexer.l ] && command -v flex >/dev/null 2>&1; then
+            flex -o out/scripts/dtc/dtc-lexer.lex.c -I scripts/dtc/dtc-lexer.l || true
+          fi
           make "${KBUILD_ARGS[@]}" || true
           mkdir -p out/arch/arm64/kernel
           if [ ! -s out/arch/arm64/kernel/vmlinux.lds ] && [ -f arch/arm64/kernel/vmlinux.lds.S ]; then
