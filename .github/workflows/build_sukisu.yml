@@ -767,7 +767,7 @@ jobs:
           for sym in FORTIFY_SOURCE EFI_STUB CC_STACKPROTECTOR_STRONG CC_STACKPROTECTOR_REGULAR GCC_PLUGINS VDSO; do
             sed -i "s/CONFIG_${sym}=y/# CONFIG_${sym} is not set/g" out/.config || true
           done
-          sed -i 's/YYLTYPE yylloc;/extern YYLTYPE yylloc;/g' scripts/dtc/dtc-lexer.l || true
+          git checkout -- scripts/dtc/dtc-lexer.l scripts/dtc/dtc-parser.y 2>/dev/null || true
           python3 -c 'import glob, os, re; [os.makedirs(os.path.join("out", d), exist_ok=True) for d in ("scripts/mod", "kernel", "scripts/dtc")]; [open(f, "w", encoding="utf-8").write(re.sub(r"\bYYLTYPE\s+yylloc\s*;", "extern YYLTYPE yylloc;", open(f, "r", encoding="utf-8", errors="ignore").read())) for f in glob.glob("scripts/dtc/dtc-lexer*") if os.path.isfile(f)]; gw = "scripts/gcc-wrapper.py"; os.path.exists(gw) and open(gw, "w", encoding="utf-8").write(open(gw, "r", encoding="utf-8", errors="ignore").read().replace("line.rstrip(" + chr(39) + chr(92) + "n" + chr(39) + ")", "line.rstrip(b" + chr(39) + chr(92) + "n" + chr(39) + ")").replace("sys.stderr.write(line,)", "sys.stderr.write(line.decode(" + chr(39) + "utf-8" + chr(39) + ", " + chr(39) + "replace" + chr(39) + ") if isinstance(line, bytes) else str(line))"))'
           python3 -c "import os, re, shutil, subprocess; (not (shutil.which('flex') and shutil.which('bison'))) and subprocess.run(['bash', '-c', '(sudo apt-get update -qq && sudo apt-get install -y -qq flex bison) || true'], check=False); [os.remove(p) for p in ('scripts/dtc/dtc-lexer.lex.c', 'scripts/dtc/dtc-parser.tab.c', 'scripts/dtc/dtc-parser.tab.h', 'out/scripts/dtc/dtc-lexer.lex.c', 'out/scripts/dtc/dtc-parser.tab.c', 'out/scripts/dtc/dtc-parser.tab.h') if os.path.exists(p)]; lexer_l = 'scripts/dtc/dtc-lexer.l'; os.path.isfile(lexer_l) and open(lexer_l, 'w', encoding='utf-8').write(re.sub(r'\bYYLTYPE\s+yylloc\s*;', 'extern YYLTYPE yylloc;', open(lexer_l, 'r', encoding='utf-8', errors='ignore').read())); gw = 'scripts/gcc-wrapper.py'; os.path.isfile(gw) and ('sys.argv[1:]' not in open(gw, 'r', encoding='utf-8', errors='ignore').read()) and (subprocess.run(['bash', '-c', 'echo aW1wb3J0IG9zLCBzdWJwcm9jZXNzLCBzeXMKY21kID0gc3lzLmFyZ3ZbMTpdCnAgPSBzdWJwcm9jZXNzLlBvcGVuKGNtZCwgc3Rkb3V0PXN1YnByb2Nlc3MuUElQRSwgc3RkZXJyPXN1YnByb2Nlc3MuUElQRSkgaWYgY21kIGVsc2UgTm9uZQpvdXQsIGVyciA9IHAuY29tbXVuaWNhdGUoKSBpZiBwIGVsc2UgKGInJywgYicnKQpvdXQgYW5kIHN5cy5zdGRvdXQuYnVmZmVyLndyaXRlKG91dCkKZXJyIGFuZCBzeXMuc3RkZXJyLmJ1ZmZlci53cml0ZShlcnIpCnN5cy5leGl0KHAucmV0dXJuY29kZSBpZiBwIGVsc2UgMSkK | base64 -d > scripts/gcc-wrapper.py'], check=True) or os.chmod(gw, 0o755))"
           missing_pkgs=""
@@ -776,13 +776,13 @@ jobs:
           command -v bison >/dev/null 2>&1 || missing_pkgs="$missing_pkgs bison"
           if [ -n "$missing_pkgs" ]; then (sudo apt-get update -qq && sudo apt-get install -y -qq $missing_pkgs) || true; fi
           rm -f scripts/dtc/dtc-lexer.lex.c scripts/dtc/dtc-parser.tab.c scripts/dtc/dtc-parser.tab.h out/scripts/dtc/dtc-lexer.lex.c out/scripts/dtc/dtc-parser.tab.c out/scripts/dtc/dtc-parser.tab.h 2>/dev/null || true
-          if [ -f scripts/dtc/dtc-lexer.l ]; then sed -i 's/\bYYLTYPE\s\+yylloc\s*;/extern YYLTYPE yylloc;/g' scripts/dtc/dtc-lexer.l || true; fi
+          git checkout -- scripts/dtc/dtc-lexer.l scripts/dtc/dtc-parser.y 2>/dev/null || true
           if ! command -v aarch64-linux-gnu-gcc >/dev/null 2>&1 || ! command -v flex >/dev/null 2>&1 || ! command -v bison >/dev/null 2>&1; then
             sudo apt-get update -qq && sudo apt-get install -y -qq gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu flex bison
           fi
           rm -f scripts/dtc/dtc-lexer.lex.c scripts/dtc/dtc-parser.tab.c scripts/dtc/dtc-parser.tab.h out/scripts/dtc/dtc-lexer.lex.c out/scripts/dtc/dtc-parser.tab.c out/scripts/dtc/dtc-parser.tab.h 2>/dev/null || true
           if [ -f scripts/dtc/dtc-lexer.l ]; then
-            sed -i 's/\bYYLTYPE\s\+yylloc\s*;/extern YYLTYPE yylloc;/g' scripts/dtc/dtc-lexer.l || true
+            git checkout -- scripts/dtc/dtc-lexer.l scripts/dtc/dtc-parser.y 2>/dev/null || true
           fi
           echo '=== Toolchain & dtc check before prepare0 ==='
           sudo apt-get update -qq && sudo apt-get install -y -qq gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu flex bison || true
@@ -790,8 +790,8 @@ jobs:
           command -v flex && flex --version || echo 'MISSING flex'
           command -v bison && bison --version | head -n 1 || echo 'MISSING bison'
           rm -f scripts/dtc/dtc-lexer.lex.c scripts/dtc/dtc-parser.tab.c scripts/dtc/dtc-parser.tab.h out/scripts/dtc/dtc-lexer.lex.c out/scripts/dtc/dtc-parser.tab.c out/scripts/dtc/dtc-parser.tab.h 2>/dev/null || true
-          if [ -f scripts/dtc/dtc-lexer.l ]; then sed -i 's/\bYYLTYPE\s\+yylloc\s*;/extern YYLTYPE yylloc;/g' scripts/dtc/dtc-lexer.l || true; fi
-          if command -v flex >/dev/null 2>&1 && [ -f scripts/dtc/dtc-lexer.l ]; then flex -o scripts/dtc/dtc-lexer.lex.c scripts/dtc/dtc-lexer.l && sed -i 's/\bYYLTYPE\s\+yylloc\s*;/extern YYLTYPE yylloc;/g' scripts/dtc/dtc-lexer.lex.c || true; fi
+          git checkout -- scripts/dtc/dtc-lexer.l scripts/dtc/dtc-parser.y 2>/dev/null || true
+          git checkout -- scripts/dtc/dtc-lexer.l scripts/dtc/dtc-parser.y 2>/dev/null || true
           if command -v bison >/dev/null 2>&1 && [ -f scripts/dtc/dtc-parser.y ]; then bison -d -o scripts/dtc/dtc-parser.tab.c scripts/dtc/dtc-parser.y || true; fi
           timeout -k 15s 900s make CROSS_COMPILE=aarch64-linux-gnu- CC=aarch64-linux-gnu-gcc O=out -j`nproc` HOSTCC=gcc HOSTCFLAGS="-std=gnu89 -fcommon" KCFLAGS="-w -Wno-error" prepare0 || { rc=$?; echo "prepare0 exited with code $rc"; find out -mmin -5 -maxdepth 4 2>/dev/null | tail -n 20; exit $rc; }
 
@@ -803,7 +803,8 @@ jobs:
             printf "#include <asm-generic/sizes.h>\n" > arch/arm64/include/asm/sizes.h
           fi
           rm -f arch/arm64/kernel/vmlinux.lds
-          # KBUILD_ARGS=(
+          KBUILD_ARGS=(
+            )
             O=out
             make O=out -j`nproc`
             CC=aarch64-linux-gnu-gcc
