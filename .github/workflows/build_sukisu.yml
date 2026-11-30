@@ -784,7 +784,16 @@ jobs:
           if [ -f scripts/dtc/dtc-lexer.l ]; then
             sed -i 's/\bYYLTYPE\s\+yylloc\s*;/extern YYLTYPE yylloc;/g' scripts/dtc/dtc-lexer.l || true
           fi
-          timeout -k 15s 900s make O=out -j`nproc` CC=aarch64-linux-gnu-gcc HOSTCC=gcc HOSTCFLAGS="-std=gnu89 -fcommon" KCFLAGS="-w -Wno-error" CROSS_COMPILE=aarch64-linux-gnu- prepare0 || { rc=$?; echo "prepare0 exited with code $rc"; find out -mmin -5 -maxdepth 4 2>/dev/null | tail -n 20; exit $rc; }
+          echo '=== Toolchain & dtc check before prepare0 ==='
+          sudo apt-get update -qq && sudo apt-get install -y -qq gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu flex bison || true
+          command -v aarch64-linux-gnu-gcc && aarch64-linux-gnu-gcc --version | head -n 1 || echo 'MISSING aarch64-linux-gnu-gcc'
+          command -v flex && flex --version || echo 'MISSING flex'
+          command -v bison && bison --version | head -n 1 || echo 'MISSING bison'
+          rm -f scripts/dtc/dtc-lexer.lex.c scripts/dtc/dtc-parser.tab.c scripts/dtc/dtc-parser.tab.h out/scripts/dtc/dtc-lexer.lex.c out/scripts/dtc/dtc-parser.tab.c out/scripts/dtc/dtc-parser.tab.h 2>/dev/null || true
+          if [ -f scripts/dtc/dtc-lexer.l ]; then sed -i 's/\bYYLTYPE\s\+yylloc\s*;/extern YYLTYPE yylloc;/g' scripts/dtc/dtc-lexer.l || true; fi
+          if command -v flex >/dev/null 2>&1 && [ -f scripts/dtc/dtc-lexer.l ]; then flex -o scripts/dtc/dtc-lexer.lex.c scripts/dtc/dtc-lexer.l && sed -i 's/\bYYLTYPE\s\+yylloc\s*;/extern YYLTYPE yylloc;/g' scripts/dtc/dtc-lexer.lex.c || true; fi
+          if command -v bison >/dev/null 2>&1 && [ -f scripts/dtc/dtc-parser.y ]; then bison -d -o scripts/dtc/dtc-parser.tab.c scripts/dtc/dtc-parser.y || true; fi
+          timeout -k 15s 900s make CROSS_COMPILE=aarch64-linux-gnu- CC=aarch64-linux-gnu- O=out -j`nproc` HOSTCC=gcc HOSTCFLAGS="-std=gnu89 -fcommon" KCFLAGS="-w -Wno-error" prepare0 || { rc=$?; echo "prepare0 exited with code $rc"; find out -mmin -5 -maxdepth 4 2>/dev/null | tail -n 20; exit $rc; }
 
       - name: 6. 正式全速编译内核镜像并修复 vmlinux.lds 链接脚本
         run: |
