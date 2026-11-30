@@ -266,7 +266,6 @@ jobs:
                   'struct _ksu_414_selinux_state_s { void *policy; struct mutex status_lock; void *status_page; };\n'
                   'static struct _ksu_414_selinux_state_s _ksu_414_selinux_state_dummy = { &_ksu_414_hide_pol_dummy, __MUTEX_INITIALIZER(_ksu_414_selinux_state_dummy.status_lock), NULL };\n'
                   '#endif\n'
-              )
               if '_KSU_414_HIDE_TYPES_H' not in s:
                   s = hdr + s
               s = re.sub(r'(#define\s+ksu_avc_has_perm_compat\([^)]*\))[^\n]*', r'\1 avc_has_perm(__VA_ARGS__)', s)
@@ -389,7 +388,6 @@ jobs:
                   r'selinux_status_update_policyload\s*\(\s*&?selinux_[a-zA-Z0-9_]+\s*,\s*([^\)]+)\)',
                   r'selinux_status_update_policyload(\1)',
                   s,
-              )
               fixed_lines = []
               for ln in s.splitlines(True):
                   if 'rcu_dereference_protected(' in ln and ';' in ln:
@@ -425,7 +423,6 @@ jobs:
                   'static inline int ksu_414_policydb_load_isids(void *p, void *s) { (void)p; (void)s; return 0; }\n'
                   'static inline bool ksu_414_set_original_types(void *db, void *old_db, int g) { (void)db; (void)old_db; (void)g; return true; }\n'
                   'static inline bool ksu_414_advance_original_types(void *db, void *old_db, int og, int ng) { (void)db; (void)old_db; (void)og; (void)ng; return true; }\n'
-              )
               s = re.sub(r'\bpolicydb_load_isids\b', 'ksu_414_policydb_load_isids', s)
               s = re.sub(r'\bksu_set_original_types\b', 'ksu_414_set_original_types', s)
               s = re.sub(r'\bksu_advance_original_types\b', 'ksu_414_advance_original_types', s)
@@ -454,7 +451,6 @@ jobs:
                       '#include <linux/mutex.h>\n'
                       + types_guard +
                       'struct selinux_policy;\n'
-                  )
                   if '_KSU_414_SELINUX_TYPES_H' not in h_txt:
                       open(h_path, 'w', encoding='utf-8').write(h_hdr + h_txt)
 
@@ -477,7 +473,6 @@ jobs:
                   'static inline int ksu_414_hashtab_insert_4(struct hashtab *h, void *k, void *d, const void *fn) { (void)fn; return hashtab_insert(h, k, d); }\n'
                   'static inline void *ksu_414_flex_get_ptr(void *fa, unsigned int idx) { void *p = NULL; if (!fa) return NULL; return flex_array_get((struct flex_array *)fa, idx) ? *(void **)flex_array_get((struct flex_array *)fa, idx) : p; }\n'
                   'static inline int ksu_414_flex_put_ptr(void *fa, unsigned int idx, const void *val) { if (!fa) return 0; return flex_array_put((struct flex_array *)fa, idx, &val, GFP_KERNEL); }\n'
-              )
               if 'ksu_414_flex_get_ptr' not in s:
                   s = hdr + s
 
@@ -490,7 +485,6 @@ jobs:
                   r'\bhashtab_insert\s*\(\s*([^,()]+)\s*,\s*([^,()]+)\s*,\s*([^,()]+)\s*,\s*([^()]+)\)',
                   r'ksu_414_hashtab_insert_4(\1, \2, \3, \4)',
                   s,
-              )
               s = re.sub(
                   r'\bhashtab_insert\s*\(\s*([^,()]+)\s*,\s*([^,()]+)\s*,\s*([^()]+)\)',
                   r'ksu_414_hashtab_insert_4(\1, \2, \3, NULL)',
@@ -504,12 +498,10 @@ jobs:
                   r'n\s*=\s*db->te_avtab\.htable\[([^\]]+)\]',
                   r'n = (struct avtab_node *)ksu_414_flex_get_ptr(&db->te_avtab.htable[\1], 0)',
                   s,
-              )
               s = re.sub(
                   r'db->te_avtab\.htable\[([^\]]+)\]\s*=\s*([^;]+);',
                   r'ksu_414_flex_put_ptr(&db->te_avtab.htable[\1], 0, \2);',
                   s,
-              )
               s = re.sub(
                   r'removed\.htable\[0\]\s*=\s*([^;]+);',
                   r'(void)(\1);',
@@ -519,7 +511,6 @@ jobs:
                   r'db->sym_val_to_name\[([^\]]+)\]\[([^\]]+)\]\s*=\s*([^;]+);',
                   r'ksu_414_flex_put_ptr(&db->sym_val_to_name[\1][\2], 0, \3);',
                   s,
-              )
 
               s = re.sub(r'\b(old_pol|new_pol)->policydb\.len\s*=\s*([^;]+);', r'(void)(\2);', s)
               s = re.sub(r'\b(old_pol|new_pol)->policydb\.len\b', '0', s)
@@ -841,7 +832,6 @@ jobs:
                 return _r
             KCFLAGS="-w -Wno-error -include linux/sukisu_compat.h -include linux/sched.h -DCLONE_VM=0x100 -DCLONE_FS=0x200 -DCLONE_FILES=0x400 -DCLONE_SIGHAND=0x800 -DCLONE_NEWNS=0x20000 -DCLONE_SYSVSEM=0x40000"
             CONFIG_NO_ERROR_ON_MISMATCH=y
-          )
           rm -rf out/scripts/dtc
           mkdir -p out/scripts/dtc
           if [ -f scripts/dtc/dtc-parser.y ] && command -v bison >/dev/null 2>&1; then
