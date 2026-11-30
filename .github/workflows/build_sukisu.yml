@@ -242,7 +242,7 @@ jobs:
 
           mkdir -p out
           DEFCONFIG=$(find arch/arm64/configs -maxdepth 2 -type f \( -iname "*16t*" -o -iname "*meizu*" \) | head -n 1)
-          REL_DEFCONFIG="${DEFCONFIG:-arch/arm64/configs/vendor/sm8150_defconfig}"
+          REL_DEFCONFIG="vendor/sm8150_defconfig"
           REL_DEFCONFIG="${REL_DEFCONFIG#arch/arm64/configs/}"
           make -j$(nproc) O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- KCFLAGS="-include linux/sukisu_compat.h" "$REL_DEFCONFIG"
           scripts/config --file out/.config -d CC_STACKPROTECTOR_STRONG -d CC_STACKPROTECTOR_REGULAR -e CC_STACKPROTECTOR_NONE 2>/dev/null || sed -i -e 's/CONFIG_CC_STACKPROTECTOR_STRONG=y/# CONFIG_CC_STACKPROTECTOR_STRONG is not set/' -e 's/CONFIG_CC_STACKPROTECTOR_REGULAR=y/# CONFIG_CC_STACKPROTECTOR_REGULAR is not set/' -e 's/# CONFIG_CC_STACKPROTECTOR_NONE is not set/CONFIG_CC_STACKPROTECTOR_NONE=y/' out/.config
@@ -251,6 +251,15 @@ jobs:
       - name: 5. Build kernel image
         run: |
           sed -i 's/^YYLTYPE yylloc;/extern YYLTYPE yylloc;/' scripts/dtc/dtc-lexer.lex.c 2>/dev/null || true
+          python3 -c "
+          import os, re
+          p = 'scripts/gcc-wrapper.py'
+          if os.path.exists(p):
+              txt = open(p, 'r', encoding='utf-8', errors='ignore').read()
+              txt = re.sub(r'print\s*>>\s*sys\.stderr\s*,\s*(.+?)(?:,)?\s*$', r'sys.stderr.write(str(\1))', txt, flags=re.M)
+              txt = re.sub(r'print\s*>>\s*sys\.stdout\s*,\s*(.+?)(?:,)?\s*$', r'sys.stdout.write(str(\1))', txt, flags=re.M)
+              open(p, 'w', encoding='utf-8').write(txt)
+          "
           echo "Using defconfig: $REL_DEFCONFIG"
           ls -la arch/arm64/configs/ arch/arm64/configs/vendor/ 2>/dev/null | head -n 40 || true
           make -j$(nproc) O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCFLAGS="-fcommon" KCFLAGS="-include linux/sukisu_compat.h" Image.gz-dtb             || make -j$(nproc) O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCFLAGS="-fcommon" KCFLAGS="-include linux/sukisu_compat.h" Image.gz             || make -j$(nproc) O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCFLAGS="-fcommon" KCFLAGS="-include linux/sukisu_compat.h" Image
