@@ -556,23 +556,7 @@ jobs:
         \n  HOSTLDFLAGS=\"-fcommon\"\n  KCFLAGS=\"-w -Wno-error -include linux/sukisu_compat.h\
         \ -include linux/sched.h -DCLONE_VM=0x100 -DCLONE_FS=0x200 -DCLONE_FILES=0x400\
         \ -DCLONE_SIGHAND=0x800 -DCLONE_NEWNS=0x20000 -DCLONE_SYSVSEM=0x40000\"\n\
-        \  CONFIG_NO_ERROR_ON_MISMATCH=y\n)\n  # def _balance_pp(content: str) ->\
-        \ str:\n      depth = 0\n      # for line in content.splitlines():\n     \
-        \     # s = line.strip()\n          # if re.match(r'^#(if|ifdef|ifndef)\\\
-        b', s):\n              depth += 1\n          # elif re.match(r'^#endif\\b',\
-        \ s):\n              # depth = max(0, depth - 1)\n      if depth > 0:\n  \
-        \        # content = content.rstrip() + \"\\n\" + (\"\\n\".join([\"#endif\"\
-        ] * depth)) + \"\\n\"\n      return content\n  # def _balance_pp_str(s):\n\
-        \      # _ls = s.splitlines()\n      _d = 0\n      for _l in _ls:\n      \
-        \    # _t = _l.strip()\n          # if re.match(r'^#(if|ifdef|ifndef)\\b',\
-        \ _t): _d += 1\n          # elif re.match(r'^#endif\\b', _t): _d = max(0,\
-        \ _d - 1)\n      # if _d > 0: _ls.extend(['#endif'] * _d)\n      # _r = '\\\
-        n'.join(_ls)\n      if '_SUKISU_COMPAT_H' not in _r:\n          _r = '#ifndef\
-        \ _SUKISU_COMPAT_H\\n#define _SUKISU_COMPAT_H\\n' + _r + '\\n#endif\\n'\n\
-        \      return _r\n  KCFLAGS=\"-w -Wno-error -include linux/sukisu_compat.h\
-        \ -include linux/sched.h -DCLONE_VM=0x100 -DCLONE_FS=0x200 -DCLONE_FILES=0x400\
-        \ -DCLONE_SIGHAND=0x800 -DCLONE_NEWNS=0x20000 -DCLONE_SYSVSEM=0x40000\"\n\
-        \  CONFIG_NO_ERROR_ON_MISMATCH=y\nrm -rf out/scripts/dtc\nmkdir -p out/scripts/dtc\n\
+        \  CONFIG_NO_ERROR_ON_MISMATCH=y\n)\nrm -rf out/scripts/dtc\nmkdir -p out/scripts/dtc\n\
         if [ -f scripts/dtc/dtc-parser.y ] && command -v bison >/dev/null 2>&1; then\n\
         \  bison -d -b out/scripts/dtc/dtc-parser -o out/scripts/dtc/dtc-parser.tab.c\
         \ scripts/dtc/dtc-parser.y || true\nfi\nif [ -f scripts/dtc/dtc-lexer.l ]\
