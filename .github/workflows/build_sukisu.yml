@@ -302,6 +302,24 @@ jobs:
           except FileNotFoundError:
               pass
           RTICEOF
+          python3 - << 'LDSEOF'
+          import os, re
+          lds = 'arch/arm64/kernel/vmlinux.lds.S'
+          if os.path.exists(lds):
+              s = open(lds, 'r', encoding='utf-8', errors='ignore').read()
+              orig = s
+              # 若已有独立 .bss.rtic 输出段定义，先去掉避免重复
+              s = re.sub(r'\.bss\.rtic\s*\([^)]*\)\s*:\s*\{[^}]*\}', '', s)
+              # 若尚未包含 *(.bss.rtic)，并入 .bss 段内
+              if '.bss.rtic' not in s:
+                  s_new, n = re.subn(r'(\*\(\.bss\))', r'\1 *(.bss.rtic)', s, count=1)
+                  if n == 0:
+                      s_new, n = re.subn(r'(BSS_SECTION\s*\([^)]*\))', r'\1 *(.bss.rtic)', s, count=1)
+                  s = s_new
+              if s != orig:
+                  open(lds, 'w', encoding='utf-8').write(s)
+                  print("Patched arch/arm64/kernel/vmlinux.lds.S to merge .bss.rtic into .bss")
+          LDSEOF
           make -j$(nproc) O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- KCFLAGS="-include linux/sukisu_compat.h" olddefconfig
 
       - name: 5. Build kernel image
