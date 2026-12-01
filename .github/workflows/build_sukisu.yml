@@ -260,6 +260,26 @@ jobs:
           echo "Using defconfig: $REL_DEFCONFIG"
           ls -la arch/arm64/configs/ arch/arm64/configs/vendor/ 2>/dev/null | head -n 40 || true
           python3 -c "import os, re; p='drivers/platform/msm/ipa/ipa_v3/ipa.c'; s = open(p, 'r', encoding='utf-8', errors='ignore').read() if os.path.exists(p) else ''; s = s.replace('ssize_t ipa3_write(', '/* _SUKISU_IPA_GUARD_ */\\nssize_t ipa3_write(', 1) if (s and '_SUKISU_IPA_GUARD_' not in s) else s; s = re.sub(r'(copy_from_user\\s*\\(\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*,\\s*[^,]+,\\s*)([^)]+)(\\s*\\))', lambda m: f'{m.group(1)}(({m.group(3)}) > sizeof({m.group(2)}) ? sizeof({m.group(2)}) : ({m.group(3)})){m.group(4)}' if m.group(2) in ('buf','kbuf','cmd_buf','data','msg') else m.group(0), s) if s else s; open(p, 'w', encoding='utf-8').write(s) if s else None"
+          python3 - << 'IPAFN'
+          import os, re
+          p = 'drivers/platform/msm/ipa/ipa_v3/ipa.c'
+          if os.path.exists(p):
+              lines = open(p, 'r', encoding='utf-8', errors='ignore').read().splitlines()
+              print("=== ipa.c 5975-5998 ===")
+              for i in range(max(0, 5974), min(len(lines), 5998)):
+                  print(f"{i+1}: {lines[i]}")
+              # 在 5980~5995 行范围内查找 copy_from_user(a, b, c) 并做安全 clamp
+              block = '\n'.join(lines[max(0, 5979):min(len(lines), 5995)])
+              m = re.search(r'copy_from_user\s*\(\s*([^,]+?)\s*,\s*([^,]+?)\s*,\s*([^)]+?)\s*\)', block, re.DOTALL)
+              if m:
+                  dst, src, sz = m.group(1).strip(), m.group(2).strip(), m.group(3).strip()
+                  old_call = m.group(0)
+                  new_call = f"copy_from_user({dst}, {src}, (size_t)({sz}) < sizeof({dst}) ? (size_t)({sz}) : sizeof({dst}))"
+                  block_new = block.replace(old_call, new_call, 1)
+                  lines[max(0, 5979):min(len(lines), 5995)] = block_new.splitlines()
+                  open(p, 'w', encoding='utf-8').write('\n'.join(lines) + '\n')
+                  print("Patched target copy_from_user near line 5989:", new_call)
+          IPAFN
           set -o pipefail
           (make -j$(nproc) O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCFLAGS="-fcommon" KCFLAGS="-include linux/sukisu_compat.h" Image.gz-dtb             || make -j$(nproc) O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCFLAGS="-fcommon" KCFLAGS="-include linux/sukisu_compat.h" Image.gz             || make -j$(nproc) O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCFLAGS="-fcommon" KCFLAGS="-include linux/sukisu_compat.h" Image) 2>&1 | tee out/build.log || { echo "=== FIRST ERRORS ==="; grep -n -C 3 "error:" out/build.log | head -n 60; exit 1; }
           ls -la out/arch/arm64/boot/
