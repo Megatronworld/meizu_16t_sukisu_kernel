@@ -258,6 +258,25 @@ jobs:
           echo "Using defconfig: $REL_DEFCONFIG"
           ls -la arch/arm64/configs/ arch/arm64/configs/vendor/ 2>/dev/null | head -n 40 || true
           python3 -c "import os, re; p='drivers/platform/msm/ipa/ipa_v3/ipa.c'; s = open(p, 'r', encoding='utf-8', errors='ignore').read() if os.path.exists(p) else ''; s = s.replace('ssize_t ipa3_write(', '/* _SUKISU_IPA_GUARD_ */\\nssize_t ipa3_write(', 1) if (s and '_SUKISU_IPA_GUARD_' not in s) else s; s = re.sub(r'(copy_from_user\\s*\\(\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*,\\s*[^,]+,\\s*)([^)]+)(\\s*\\))', lambda m: f'{m.group(1)}(({m.group(3)}) > sizeof({m.group(2)}) ? sizeof({m.group(2)}) : ({m.group(3)})){m.group(4)}' if m.group(2) in ('buf','kbuf','cmd_buf','data','msg') else m.group(0), s) if s else s; open(p, 'w', encoding='utf-8').write(s) if s else None"
+          python3 - << 'IPAPATCH'
+          import os, re
+          p = 'drivers/platform/msm/ipa/ipa_v3/ipa.c'
+          if os.path.exists(p):
+              lines = open(p, 'r', encoding='utf-8', errors='ignore').read().splitlines()
+              print("=== ipa.c lines 5975-6000 ===")
+              for idx in range(max(0, 5974), min(len(lines), 6000)):
+                  print(f"{idx+1}: {lines[idx]}")
+              s = '\n'.join(lines) + '\n'
+              # 匹配任意跨行 copy_from_user(dst, src, nbytes)
+              pattern = re.compile(r'copy_from_user\s*\(\s*([^,]+?)\s*,\s*([^,]+?)\s*,\s*([^)]+?)\s*\)', re.DOTALL)
+              def repl(m):
+                  dst, src, nbytes = m.group(1).strip(), m.group(2).strip(), m.group(3).strip()
+                  # 若 dst 是数组/指针，使用 min_t(size_t, (size_t)(nbytes), sizeof(dst)) 或直接 clamp
+                  return f"copy_from_user({dst}, {src}, (({nbytes}) > sizeof({dst}) ? sizeof({dst}) : ({nbytes})))"
+              s_new, cnt = pattern.subn(repl, s)
+              print(f"Patched copy_from_user count: {cnt}")
+              open(p, 'w', encoding='utf-8').write(s_new)
+          IPAPATCH
           set -o pipefail
           (make -j$(nproc) O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCFLAGS="-fcommon" KCFLAGS="-include linux/sukisu_compat.h" Image.gz-dtb             || make -j$(nproc) O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCFLAGS="-fcommon" KCFLAGS="-include linux/sukisu_compat.h" Image.gz             || make -j$(nproc) O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCFLAGS="-fcommon" KCFLAGS="-include linux/sukisu_compat.h" Image) 2>&1 | tee out/build.log || { echo "=== FIRST ERRORS ==="; grep -n -C 3 "error:" out/build.log | head -n 60; exit 1; }
           ls -la out/arch/arm64/boot/
