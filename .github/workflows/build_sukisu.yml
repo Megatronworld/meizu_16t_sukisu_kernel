@@ -251,6 +251,25 @@ jobs:
           git checkout -- drivers/platform/msm/ipa/ipa_v3/ipa.c 2>/dev/null || true
           scripts/config --file out/.config -d FORTIFY_SOURCE 2>/dev/null || sed -i 's/CONFIG_FORTIFY_SOURCE=y/# CONFIG_FORTIFY_SOURCE is not set/' out/.config
           scripts/config --file out/.config -e SECTION_MISMATCH_WARN_ONLY 2>/dev/null || (grep -q "^CONFIG_SECTION_MISMATCH_WARN_ONLY=" out/.config && sed -i "s/^CONFIG_SECTION_MISMATCH_WARN_ONLY=.*/CONFIG_SECTION_MISMATCH_WARN_ONLY=y/" out/.config || echo "CONFIG_SECTION_MISMATCH_WARN_ONLY=y" >> out/.config)
+          python3 - << 'FTRACEEOF'
+          p = 'out/.config'
+          try:
+              s = open(p, 'r', encoding='utf-8', errors='ignore').read()
+              disable_opts = [
+                  'CONFIG_DYNAMIC_FTRACE_WITH_REGS',
+                  'CONFIG_DYNAMIC_FTRACE',
+                  'CONFIG_FUNCTION_GRAPH_TRACER',
+                  'CONFIG_FUNCTION_TRACER',
+                  'CONFIG_FTRACE_SYSCALLS',
+                  'CONFIG_FTRACE',
+              ]
+              for opt in disable_opts:
+                  s = s.replace(f"{opt}=y", f"# {opt} is not set")
+              open(p, 'w', encoding='utf-8').write(s)
+              print("Disabled FTRACE/mcount_loc options in out/.config")
+          except FileNotFoundError:
+              pass
+          FTRACEEOF
           make -j$(nproc) O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- KCFLAGS="-include linux/sukisu_compat.h" olddefconfig
 
       - name: 5. Build kernel image
