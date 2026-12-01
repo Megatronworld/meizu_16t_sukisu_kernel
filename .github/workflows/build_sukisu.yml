@@ -270,6 +270,17 @@ jobs:
           except FileNotFoundError:
               pass
           FTRACEEOF
+          python3 - << 'DDEBUGEOF'
+          p = 'out/.config'
+          try:
+              s = open(p, 'r', encoding='utf-8', errors='ignore').read()
+              for opt in ['CONFIG_DYNAMIC_DEBUG', 'CONFIG_DYNAMIC_DEBUG_CORE']:
+                  s = s.replace(f"{opt}=y", f"# {opt} is not set")
+              open(p, 'w', encoding='utf-8').write(s)
+              print("Disabled DYNAMIC_DEBUG / __verbose relocation in out/.config")
+          except FileNotFoundError:
+              pass
+          DDEBUGEOF
           make -j$(nproc) O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- KCFLAGS="-include linux/sukisu_compat.h" olddefconfig
 
       - name: 5. Build kernel image
