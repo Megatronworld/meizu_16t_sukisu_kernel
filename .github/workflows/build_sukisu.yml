@@ -281,7 +281,7 @@ jobs:
                   print("Patched target copy_from_user near line 5989:", new_call)
           IPAFN
           set -o pipefail
-          (make -j$(nproc) O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCFLAGS="-fcommon" KCFLAGS="-include linux/sukisu_compat.h" Image.gz-dtb             || make -j$(nproc) O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCFLAGS="-fcommon" KCFLAGS="-include linux/sukisu_compat.h" Image.gz             || make -j$(nproc) O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCFLAGS="-fcommon" KCFLAGS="-include linux/sukisu_compat.h" Image) 2>&1 | tee out/build.log || { echo "=== FIRST ERRORS ==="; grep -n -C 3 "error:" out/build.log | head -n 60; exit 1; }
+          (make -j$(nproc) O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCFLAGS="-fcommon" KCFLAGS="-include linux/sukisu_compat.h" Image.gz-dtb             || make -j$(nproc) O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCFLAGS="-fcommon" KCFLAGS="-include linux/sukisu_compat.h" Image.gz             || make -j$(nproc) O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCFLAGS="-fcommon" KCFLAGS="-include linux/sukisu_compat.h" Image) 2>&1 | tee out/build.log || { echo "=== FIRST ERRORS ==="; echo "=== TAIL OF build.log ==="; tail -n 80 out/build.log; echo "=== KEYWORD MATCHES ==="; grep -n -E "(^|[^a-zA-Z])(error|Error|ERROR|undefined reference|multiple definition|FAILED)([^a-zA-Z]|$)" out/build.log | tail -n 50; exit 1; }
           ls -la out/arch/arm64/boot/
 
       - name: 6. Package AnyKernel3 zip
