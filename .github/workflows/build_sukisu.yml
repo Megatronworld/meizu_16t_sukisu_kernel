@@ -320,6 +320,42 @@ jobs:
                   open(lds, 'w', encoding='utf-8').write(s)
                   print("Patched arch/arm64/kernel/vmlinux.lds.S to merge .bss.rtic into .bss")
           LDSEOF
+          python3 - << 'RTICHDR'
+          import os
+          hdr = 'include/linux/sukisu_compat.h'
+          if os.path.exists(hdr):
+              s = open(hdr, 'r', encoding='utf-8', errors='ignore').read()
+              add = """
+          #ifdef __section
+          #undef __section
+          #define __section(S) __attribute__((__section__(S)))
+          #endif
+          #define bss_rtic ".bss"
+          """
+              if 'bss_rtic' not in s and '__section(".bss.rtic")' not in s:
+                  # 拦截源码中对 .bss.rtic 的段声明（若头文件先于源码包含）
+                  patch = """
+          #ifndef _RTIC_REDIR_DEFINED
+          #define _RTIC_REDIR_DEFINED
+          #endif
+          """
+                  # 在源码里把 ".bss.rtic" 替换为 ".bss" 更直接
+                  import glob
+                  cnt = 0
+                  for root in ['security/selinux', 'drivers', 'mm', 'kernel', 'arch/arm64']:
+                      for dp, _, fns in os.walk(root):
+                          for fn in fns:
+                              if fn.endswith(('.c', '.h', '.S')):
+                                  fp = os.path.join(dp, fn)
+                                  try:
+                                      fc = open(fp, 'r', encoding='utf-8', errors='ignore').read()
+                                      if '.bss.rtic' in fc:
+                                          open(fp, 'w', encoding='utf-8').write(fc.replace('.bss.rtic', '.bss'))
+                                          cnt += 1
+                                  except Exception:
+                                      pass
+                  print(f"Replaced .bss.rtic with .bss in {cnt} source files")
+          RTICHDR
           make -j$(nproc) O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- KCFLAGS="-include linux/sukisu_compat.h" olddefconfig
 
       - name: 5. Build kernel image
