@@ -93,13 +93,6 @@ jobs:
           #define SECCOMP_ARCH_NATIVE_NR 512
           #endif
 
-          #ifndef fallthrough
-          #if defined(__has_attribute)
-          #if __has_attribute(__fallthrough__)
-          #define fallthrough __attribute__((__fallthrough__))
-          #else
-          #define fallthrough do {} while (0)
-          #endif
           #else
           #define fallthrough do {} while (0)
           #endif
@@ -240,6 +233,31 @@ jobs:
           if [ -f scripts/gcc-wrapper.py ]; then python3 -c "import base64; open('scripts/gcc-wrapper.py', 'wb').write(base64.b64decode('IyEvdXNyL2Jpbi9lbnYgcHl0aG9uMwppbXBvcnQgb3MsIHN1YnByb2Nlc3MsIHN5cwoKZGVmIG1haW4oKToKICAgIGFyZ3MgPSBzeXMuYXJndlsxOl0KICAgIGlmIG5vdCBhcmdzOgogICAgICAgIHJldHVybiAxCiAgICBpZiBvcy5wYXRoLmJhc2VuYW1lKGFyZ3NbMF0pLnN0YXJ0c3dpdGgoJ2djYy13cmFwcGVyJyk6CiAgICAgICAgYXJncyA9IGFyZ3NbMTpdCiAgICByZXMgPSBzdWJwcm9jZXNzLnJ1bihhcmdzLCBzdGRvdXQ9c3VicHJvY2Vzcy5QSVBFLCBzdGRlcnI9c3VicHJvY2Vzcy5QSVBFKQogICAgaWYgcmVzLnN0ZG91dDoKICAgICAgICBzeXMuc3Rkb3V0LmJ1ZmZlci53cml0ZShyZXMuc3Rkb3V0KQogICAgICAgIHN5cy5zdGRvdXQuYnVmZmVyLmZsdXNoKCkKICAgIGlmIHJlcy5zdGRlcnI6CiAgICAgICAgc3lzLnN0ZGVyci5idWZmZXIud3JpdGUocmVzLnN0ZGVycikKICAgICAgICBzeXMuc3RkZXJyLmJ1ZmZlci5mbHVzaCgpCiAgICByZXR1cm4gcmVzLnJldHVybmNvZGUKCmlmIF9fbmFtZV9fID09ICdfX21haW5fXyc6CiAgICBzeXMuZXhpdChtYWluKCkpCg=='))" && chmod +x scripts/gcc-wrapper.py; fi
           echo "Using defconfig: $REL_DEFCONFIG"
           ls -la arch/arm64/configs/ arch/arm64/configs/vendor/ 2>/dev/null | head -n 40 || true
+          python3 - << 'IPAEOF'
+          import os, re
+          p = 'drivers/platform/msm/ipa/ipa_v3/ipa.c'
+          if os.path.exists(p):
+              s = open(p, 'r', encoding='utf-8', errors='ignore').read()
+              # 在 ipa3_write 函数内对 copy_from_user 的 size 做 min 保护，避免 GCC 静态检查误报 __bad_copy_to
+              target = 'copy_from_user('
+              if target in s and '_SUKISU_IPA_GUARD_' not in s:
+                  s = s.replace(
+                      'ssize_t ipa3_write(',
+                      '/* _SUKISU_IPA_GUARD_ */
+          ssize_t ipa3_write(',
+                      1
+                  )
+                  # 若 ipa3_write 中有局部变量 buf 或类似拷贝目标，确保拷贝长度不超过 sizeof(buf)
+                  s = re.sub(
+                      r'(copy_from_user\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*,\s*[^,]+,\s*)([^)]+)(\s*\))',
+                      lambda m: (
+                          f"{m.group(1)}(({m.group(3)}) > sizeof({m.group(2)}) ? sizeof({m.group(2)}) : ({m.group(3)})){m.group(4)}"
+                          if m.group(2) in ('buf', 'kbuf', 'cmd_buf', 'data', 'msg') else m.group(0)
+                      ),
+                      s
+                  )
+                  open(p, 'w', encoding='utf-8').write(s)
+          IPAEOF
           set -o pipefail
           (make -j$(nproc) O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCFLAGS="-fcommon" KCFLAGS="-include linux/sukisu_compat.h" Image.gz-dtb             || make -j$(nproc) O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCFLAGS="-fcommon" KCFLAGS="-include linux/sukisu_compat.h" Image.gz             || make -j$(nproc) O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCFLAGS="-fcommon" KCFLAGS="-include linux/sukisu_compat.h" Image) 2>&1 | tee out/build.log || { echo "=== FIRST ERRORS ==="; grep -n -C 3 "error:" out/build.log | head -n 60; exit 1; }
           ls -la out/arch/arm64/boot/
