@@ -281,6 +281,16 @@ jobs:
           except FileNotFoundError:
               pass
           DDEBUGEOF
+          python3 - << 'MODVEREOF'
+          p = 'out/.config'
+          try:
+              s = open(p, 'r', encoding='utf-8', errors='ignore').read()
+              s = s.replace("CONFIG_MODVERSIONS=y", "# CONFIG_MODVERSIONS is not set")
+              open(p, 'w', encoding='utf-8').write(s)
+              print("Disabled CONFIG_MODVERSIONS")
+          except FileNotFoundError:
+              pass
+          MODVEREOF
           make -j$(nproc) O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- KCFLAGS="-include linux/sukisu_compat.h" olddefconfig
 
       - name: 5. Build kernel image
@@ -312,7 +322,7 @@ jobs:
                   print("Patched target copy_from_user near line 5989:", new_call)
           IPAFN
           set -o pipefail
-          (make -j$(nproc) O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCFLAGS="-fcommon" KCFLAGS="-include linux/sukisu_compat.h" Image.gz-dtb             || make -j$(nproc) O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCFLAGS="-fcommon" KCFLAGS="-include linux/sukisu_compat.h" Image.gz             || make -j$(nproc) O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCFLAGS="-fcommon" KCFLAGS="-include linux/sukisu_compat.h" Image) 2>&1 | tee out/build.log || { echo "=== FIRST ERRORS ==="; echo "=== TAIL OF build.log ==="; tail -n 80 out/build.log; echo "=== KEYWORD MATCHES ==="; grep -n -E "(^|[^a-zA-Z])(error|Error|ERROR|undefined reference|multiple definition|FAILED)([^a-zA-Z]|$)" out/build.log | tail -n 50; exit 1; }
+          (make -j$(nproc) O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCFLAGS="-fcommon" KCFLAGS="-include linux/sukisu_compat.h" Image.gz-dtb             || make -j$(nproc) O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCFLAGS="-fcommon" KCFLAGS="-include linux/sukisu_compat.h" Image.gz             || make -j$(nproc) O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCFLAGS="-fcommon" KCFLAGS="-include linux/sukisu_compat.h" Image) 2>&1 | tee out/build.log || { echo "=== FIRST ERRORS ==="; echo "=== TAIL OF build.log ==="; tail -n 80 out/build.log; echo "=== KEYWORD MATCHES ==="; grep -n -E "(error:|Error [0-9]+|FATAL:|undefined reference|multiple definition|dangerous relocation)" out/build.log | grep -v "KERN_ERR" | tail -n 20; exit 1; }
           ls -la out/arch/arm64/boot/
 
       - name: 6. Package AnyKernel3 zip
