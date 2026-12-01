@@ -356,6 +356,16 @@ jobs:
                                       pass
                   print(f"Replaced .bss.rtic with .bss in {cnt} source files")
           RTICHDR
+          python3 - << 'KALLSYMSEOF'
+          p = 'out/.config'
+          try:
+              s = open(p, 'r', encoding='utf-8', errors='ignore').read()
+              s = s.replace("CONFIG_KALLSYMS_BASE_RELATIVE=y", "# CONFIG_KALLSYMS_BASE_RELATIVE is not set")
+              open(p, 'w', encoding='utf-8').write(s)
+              print("Disabled CONFIG_KALLSYMS_BASE_RELATIVE in out/.config")
+          except FileNotFoundError:
+              pass
+          KALLSYMSEOF
           make -j$(nproc) O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- KCFLAGS="-include linux/sukisu_compat.h" olddefconfig
 
       - name: 5. Build kernel image
