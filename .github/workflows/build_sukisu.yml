@@ -291,6 +291,17 @@ jobs:
           except FileNotFoundError:
               pass
           MODVEREOF
+          python3 - << 'RTICEOF'
+          import re
+          p = 'out/.config'
+          try:
+              s = open(p, 'r', encoding='utf-8', errors='ignore').read()
+              s_new, n = re.subn(r'^(CONFIG_[A-Z0-9_]*RTIC[A-Z0-9_]*)=y$', r'# \1 is not set', s, flags=re.M)
+              open(p, 'w', encoding='utf-8').write(s_new)
+              print(f"Disabled {n} RTIC config options in out/.config")
+          except FileNotFoundError:
+              pass
+          RTICEOF
           make -j$(nproc) O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- KCFLAGS="-include linux/sukisu_compat.h" olddefconfig
 
       - name: 5. Build kernel image
