@@ -70,9 +70,6 @@ jobs:
           #include <linux/types.h>
           #include <linux/string.h>
 
-          #if defined(__GNUC__)
-          #pragma GCC diagnostic ignored "-Wredefined-macro"
-          #endif
           #ifndef __user
           #define __user
           #endif
@@ -195,16 +192,6 @@ jobs:
           #ifndef REMAP_FILE_DEDUP
           #define REMAP_FILE_DEDUP (1 << 0)
           #endif
-          #ifndef FMODE_NOWAIT
-          #define FMODE_NOWAIT 0
-          #endif
-          #ifndef FMODE_UNSIGNED_OFFSET
-          #define FMODE_UNSIGNED_OFFSET 0
-          #endif
-          #ifndef GFP_KERNEL_ACCOUNT
-          #define GFP_KERNEL_ACCOUNT GFP_KERNEL
-          #endif
-
           struct pt_regs;
           #ifndef _LINUX_SYSCALL_FN_T_DEFINED
           #define _LINUX_SYSCALL_FN_T_DEFINED
