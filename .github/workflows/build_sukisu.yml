@@ -446,6 +446,33 @@ jobs:
           (make -j$(nproc) O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCFLAGS="-fcommon" KCFLAGS="-include linux/sukisu_compat.h" Image.gz-dtb             || make -j$(nproc) O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCFLAGS="-fcommon" KCFLAGS="-include linux/sukisu_compat.h" Image.gz             || make -j$(nproc) O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCFLAGS="-fcommon" KCFLAGS="-include linux/sukisu_compat.h" Image) 2>&1 | tee out/build.log || { echo "=== FIRST ERRORS ==="; echo "=== TAIL OF build.log ==="; tail -n 80 out/build.log; echo "=== KEYWORD MATCHES ==="; grep -n -E "(error:|Error [0-9]+|FATAL:|undefined reference|multiple definition|dangerous relocation)" out/build.log | grep -v "KERN_ERR" | tail -n 20; exit 1; }
           ls -la out/arch/arm64/boot/
 
+      - name: Fix AnyKernel3 block path for SM8150
+        run: |
+          python3 - << 'AKFIX'
+          import os
+
+          for ak_dir in ['AnyKernel3', 'anykernel3', 'out/AnyKernel3']:
+              sh = os.path.join(ak_dir, 'anykernel.sh')
+              if os.path.exists(sh):
+                  s = open(sh, 'r', encoding='utf-8', errors='ignore').read()
+                  lines = []
+                  for line in s.splitlines():
+                      st = line.strip()
+                      if st.startswith('device.name1='):
+                          lines.append('device.name1=meizu 16T')
+                      elif st.startswith('device.name2='):
+                          lines.append('device.name2=M928Q')
+                      elif st.startswith('device.name3='):
+                          lines.append('device.name3=sm8150')
+                      elif st.startswith('block='):
+                          lines.append('block=/dev/block/by-name/boot')
+                      else:
+                          lines.append(line)
+                  if not any(l.strip().startswith('block=') for l in lines):
+                      lines.append('block=/dev/block/by-name/boot')
+                  open(sh, 'w', encoding='utf-8').write('\n'.join(lines) + '\n')
+                  print(f"Patched {sh} for SM8150 /dev/block/by-name/boot")
+          AKFIX
       - name: 6. Package AnyKernel3 zip
         run: |
           git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git anykernel
