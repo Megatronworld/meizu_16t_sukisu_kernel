@@ -7,6 +7,66 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
+      - name: Force AnyKernel3 SM8150 boot block path
+        run: |
+          python3 - << 'AKFORCE'
+          import glob, os, zipfile, tempfile, shutil
+
+          def patch_ak_text(s: str) -> str:
+              lines = []
+              has_block = False
+              for line in s.splitlines():
+                  st = line.strip()
+                  if st.startswith('device.name1='):
+                      lines.append('device.name1=meizu 16T')
+                  elif st.startswith('device.name2='):
+                      lines.append('device.name2=M928Q')
+                  elif st.startswith('device.name3='):
+                      lines.append('device.name3=sm8150')
+                  elif st.startswith('block='):
+                      lines.append('block=/dev/block/by-name/boot')
+                      has_block = True
+                  else:
+                      lines.append(line)
+              if not has_block:
+                  lines.append('block=/dev/block/by-name/boot')
+              return '\n'.join(lines) + '\n'
+
+          patched_files = 0
+          for root, dirs, files in os.walk('.'):
+              if '.git' in root.split(os.sep):
+                  continue
+              for fn in files:
+                  fp = os.path.join(root, fn)
+                  if fn == 'anykernel.sh':
+                      raw = open(fp, 'r', encoding='utf-8', errors='ignore').read()
+                      fixed = patch_ak_text(raw)
+                      open(fp, 'w', encoding='utf-8').write(fixed)
+                      patched_files += 1
+                      print(f"[AKFORCE] Patched file: {fp}")
+                  elif fn.endswith('.zip'):
+                      try:
+                          with zipfile.ZipFile(fp, 'r') as zin:
+                              names = zin.namelist()
+                              ak_entries = [n for n in names if n.endswith('anykernel.sh')]
+                              if not ak_entries:
+                                  continue
+                              tmp_zip = fp + '.tmp_ak'
+                              with zipfile.ZipFile(tmp_zip, 'w', compression=zipfile.ZIP_DEFLATED) as zout:
+                                  for item in zin.infolist():
+                                      data = zin.read(item.filename)
+                                      if item.filename in ak_entries:
+                                          fixed_str = patch_ak_text(data.decode('utf-8', errors='ignore'))
+                                          data = fixed_str.encode('utf-8')
+                                          print(f"[AKFORCE] Patched {item.filename} inside zip: {fp}")
+                                      zout.writestr(item, data)
+                              shutil.move(tmp_zip, fp)
+                              patched_files += 1
+                      except zipfile.BadZipFile:
+                          pass
+
+          print(f"[AKFORCE] Total patched targets: {patched_files}")
+          AKFORCE
       - name: 1. Clone kernel source
         run: git clone --depth=1 https://github.com/mokee/android_kernel_meizu_sm8150.git . -b mkq-mr1
 
@@ -446,33 +506,6 @@ jobs:
           (make -j$(nproc) O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCFLAGS="-fcommon" KCFLAGS="-include linux/sukisu_compat.h" Image.gz-dtb             || make -j$(nproc) O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCFLAGS="-fcommon" KCFLAGS="-include linux/sukisu_compat.h" Image.gz             || make -j$(nproc) O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCFLAGS="-fcommon" KCFLAGS="-include linux/sukisu_compat.h" Image) 2>&1 | tee out/build.log || { echo "=== FIRST ERRORS ==="; echo "=== TAIL OF build.log ==="; tail -n 80 out/build.log; echo "=== KEYWORD MATCHES ==="; grep -n -E "(error:|Error [0-9]+|FATAL:|undefined reference|multiple definition|dangerous relocation)" out/build.log | grep -v "KERN_ERR" | tail -n 20; exit 1; }
           ls -la out/arch/arm64/boot/
 
-      - name: Fix AnyKernel3 block path for SM8150
-        run: |
-          python3 - << 'AKFIX'
-          import os
-
-          for ak_dir in ['AnyKernel3', 'anykernel3', 'out/AnyKernel3']:
-              sh = os.path.join(ak_dir, 'anykernel.sh')
-              if os.path.exists(sh):
-                  s = open(sh, 'r', encoding='utf-8', errors='ignore').read()
-                  lines = []
-                  for line in s.splitlines():
-                      st = line.strip()
-                      if st.startswith('device.name1='):
-                          lines.append('device.name1=meizu 16T')
-                      elif st.startswith('device.name2='):
-                          lines.append('device.name2=M928Q')
-                      elif st.startswith('device.name3='):
-                          lines.append('device.name3=sm8150')
-                      elif st.startswith('block='):
-                          lines.append('block=/dev/block/by-name/boot')
-                      else:
-                          lines.append(line)
-                  if not any(l.strip().startswith('block=') for l in lines):
-                      lines.append('block=/dev/block/by-name/boot')
-                  open(sh, 'w', encoding='utf-8').write('\n'.join(lines) + '\n')
-                  print(f"Patched {sh} for SM8150 /dev/block/by-name/boot")
-          AKFIX
       - name: 6. Package AnyKernel3 zip
         run: |
           git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git anykernel
