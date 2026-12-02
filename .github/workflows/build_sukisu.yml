@@ -470,27 +470,32 @@ jobs:
       - name: Force AnyKernel3 SM8150 boot block path
         run: |
           python3 - << 'AKFORCE'
-          import os, zipfile, shutil
+          import os, zipfile, shutil, re
 
           def patch_ak_text(s: str) -> str:
-              lines = []
-              has_block = False
+              out_lines = []
+              replaced_block = False
               for line in s.splitlines():
                   st = line.strip()
-                  if st.startswith('device.name1='):
-                      lines.append('device.name1=meizu 16T')
-                  elif st.startswith('device.name2='):
-                      lines.append('device.name2=M928Q')
-                  elif st.startswith('device.name3='):
-                      lines.append('device.name3=sm8150')
-                  elif st.startswith('block='):
-                      lines.append('block=/dev/block/by-name/boot')
-                      has_block = True
+                  if re.match(r'^device\.name1\s*=', st):
+                      out_lines.append('device.name1=meizu 16T')
+                  elif re.match(r'^device\.name2\s*=', st):
+                      out_lines.append('device.name2=M928Q')
+                  elif re.match(r'^device\.name3\s*=', st):
+                      out_lines.append('device.name3=sm8150')
+                  elif re.match(r'^BLOCK\s*=', st):
+                      semi = ';' if st.endswith(';') else ''
+                      out_lines.append(f'BLOCK=/dev/block/by-name/boot{semi}')
+                      replaced_block = True
+                  elif re.match(r'^block\s*=', st):
+                      semi = ';' if st.endswith(';') else ''
+                      out_lines.append(f'block=/dev/block/by-name/boot{semi}')
+                      replaced_block = True
                   else:
-                      lines.append(line)
-              if not has_block:
-                  lines.append('block=/dev/block/by-name/boot')
-              return '\n'.join(lines) + '\n'
+                      out_lines.append(line)
+              if not replaced_block:
+                  out_lines.append('BLOCK=/dev/block/by-name/boot;')
+              return '\n'.join(out_lines) + '\n'
 
           patched_files = 0
           for root, dirs, files in os.walk('.'):
