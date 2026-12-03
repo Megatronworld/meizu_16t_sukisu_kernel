@@ -142,7 +142,8 @@ jobs:
             -d CC_STACKPROTECTOR_STRONG \
             -d CC_STACKPROTECTOR_REGULAR \
             -e CC_STACKPROTECTOR_NONE \
-            -d FORTIFY_SOURCE 2>/dev/null || true
+            -d FORTIFY_SOURCE \
+            -e SECTION_MISMATCH_WARN_ONLY 2>/dev/null || true
 
           sed -i -e 's/CONFIG_CC_STACKPROTECTOR_STRONG=y/# CONFIG_CC_STACKPROTECTOR_STRONG is not set/' \
                  -e 's/CONFIG_CC_STACKPROTECTOR_REGULAR=y/# CONFIG_CC_STACKPROTECTOR_REGULAR is not set/' \
@@ -150,7 +151,13 @@ jobs:
                  -e 's/^CONFIG_CC_STACKPROTECTOR_REGULAR=.*/# CONFIG_CC_STACKPROTECTOR_REGULAR is not set/' \
                  -e 's/# CONFIG_CC_STACKPROTECTOR_NONE is not set/CONFIG_CC_STACKPROTECTOR_NONE=y/' \
                  -e 's/CONFIG_FORTIFY_SOURCE=y/# CONFIG_FORTIFY_SOURCE is not set/' \
-                 -e 's/^CONFIG_FORTIFY_SOURCE=.*/# CONFIG_FORTIFY_SOURCE is not set/' out/.config
+                 -e 's/^CONFIG_FORTIFY_SOURCE=.*/# CONFIG_FORTIFY_SOURCE is not set/' \
+                 -e 's/# CONFIG_SECTION_MISMATCH_WARN_ONLY is not set/CONFIG_SECTION_MISMATCH_WARN_ONLY=y/' \
+                 -e 's/^CONFIG_SECTION_MISMATCH_WARN_ONLY=.*/CONFIG_SECTION_MISMATCH_WARN_ONLY=y/' out/.config
+
+          if ! grep -q '^CONFIG_SECTION_MISMATCH_WARN_ONLY=' out/.config; then
+            echo 'CONFIG_SECTION_MISMATCH_WARN_ONLY=y' >> out/.config
+          fi
 
           (yes "1" || true) | eval make -j$(nproc) O=out $K_FLAGS olddefconfig
 
