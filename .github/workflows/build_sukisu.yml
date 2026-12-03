@@ -134,7 +134,7 @@ jobs:
           set -e
           mkdir -p out
           REL_DEFCONFIG="vendor/sm8150_defconfig"
-          K_FLAGS='ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCFLAGS="-fcommon -Wno-error" KCFLAGS="-include linux/sukisu_compat.h -Wno-error"'
+          K_FLAGS='ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- LD=ld.lld HOSTCFLAGS="-fcommon -Wno-error" KCFLAGS="-include linux/sukisu_compat.h -Wno-error"'
 
           eval make -j$(nproc) O=out $K_FLAGS "$REL_DEFCONFIG"
 
@@ -177,7 +177,7 @@ jobs:
             echo 'CONFIG_SECTION_MISMATCH_WARN_ONLY=y' >> out/.config
           fi
 
-          grep -E '^CONFIG_(KPM|DYNAMIC_DEBUG|KALLSYMS)' out/.config || true
+          grep -E '^CONFIG_(KPM|DYNAMIC_DEBUG|KALLSYMS|RELOCATABLE|RANDOMIZE_BASE|MODULES)' out/.config || true
 
           (yes "1" || true) | eval make -j$(nproc) O=out $K_FLAGS olddefconfig
 
