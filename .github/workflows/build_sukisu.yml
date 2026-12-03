@@ -203,6 +203,25 @@ jobs:
       - name: 5. Build kernel image
         run: |
           sed -i 's/^YYLTYPE yylloc;/extern YYLTYPE yylloc;/' scripts/dtc/dtc-lexer.lex.c 2>/dev/null || true
+          if [ -f scripts/gcc-wrapper.py ]; then
+            cat << 'WRAP_EOF' > scripts/gcc-wrapper.py
+          #!/usr/bin/env python3
+          import os, subprocess, sys
+
+          def main():
+              args = sys.argv[1:]
+              if not args:
+                  return 1
+              if os.path.basename(args[0]).startswith("gcc-wrapper"):
+                  args = args[1:]
+              res = subprocess.run(args)
+              return res.returncode
+
+          if __name__ == "__main__":
+              sys.exit(main())
+          WRAP_EOF
+            chmod +x scripts/gcc-wrapper.py
+          fi
           if [ -f out/.config ]; then
             scripts/config --file out/.config -d CC_STACKPROTECTOR_STRONG -d CC_STACKPROTECTOR_REGULAR -e CC_STACKPROTECTOR_NONE 2>/dev/null || true
             sed -i -e 's/CONFIG_CC_STACKPROTECTOR_STRONG=y/# CONFIG_CC_STACKPROTECTOR_STRONG is not set/' \
