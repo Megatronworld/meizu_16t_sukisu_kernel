@@ -143,6 +143,11 @@ jobs:
             -d CC_STACKPROTECTOR_REGULAR \
             -e CC_STACKPROTECTOR_NONE \
             -d FORTIFY_SOURCE \
+            -d DYNAMIC_FTRACE \
+            -d DYNAMIC_FTRACE_WITH_REGS \
+            -d FUNCTION_TRACER \
+            -d FUNCTION_GRAPH_TRACER \
+            -d FTRACE \
             -e SECTION_MISMATCH_WARN_ONLY 2>/dev/null || true
 
           sed -i -e 's/CONFIG_CC_STACKPROTECTOR_STRONG=y/# CONFIG_CC_STACKPROTECTOR_STRONG is not set/' \
@@ -152,6 +157,16 @@ jobs:
                  -e 's/# CONFIG_CC_STACKPROTECTOR_NONE is not set/CONFIG_CC_STACKPROTECTOR_NONE=y/' \
                  -e 's/CONFIG_FORTIFY_SOURCE=y/# CONFIG_FORTIFY_SOURCE is not set/' \
                  -e 's/^CONFIG_FORTIFY_SOURCE=.*/# CONFIG_FORTIFY_SOURCE is not set/' \
+                 -e 's/CONFIG_DYNAMIC_FTRACE=y/# CONFIG_DYNAMIC_FTRACE is not set/' \
+                 -e 's/^CONFIG_DYNAMIC_FTRACE=.*/# CONFIG_DYNAMIC_FTRACE is not set/' \
+                 -e 's/CONFIG_DYNAMIC_FTRACE_WITH_REGS=y/# CONFIG_DYNAMIC_FTRACE_WITH_REGS is not set/' \
+                 -e 's/^CONFIG_DYNAMIC_FTRACE_WITH_REGS=.*/# CONFIG_DYNAMIC_FTRACE_WITH_REGS is not set/' \
+                 -e 's/CONFIG_FUNCTION_TRACER=y/# CONFIG_FUNCTION_TRACER is not set/' \
+                 -e 's/^CONFIG_FUNCTION_TRACER=.*/# CONFIG_FUNCTION_TRACER is not set/' \
+                 -e 's/CONFIG_FUNCTION_GRAPH_TRACER=y/# CONFIG_FUNCTION_GRAPH_TRACER is not set/' \
+                 -e 's/^CONFIG_FUNCTION_GRAPH_TRACER=.*/# CONFIG_FUNCTION_GRAPH_TRACER is not set/' \
+                 -e 's/CONFIG_FTRACE=y/# CONFIG_FTRACE is not set/' \
+                 -e 's/^CONFIG_FTRACE=.*/# CONFIG_FTRACE is not set/' \
                  -e 's/# CONFIG_SECTION_MISMATCH_WARN_ONLY is not set/CONFIG_SECTION_MISMATCH_WARN_ONLY=y/' \
                  -e 's/^CONFIG_SECTION_MISMATCH_WARN_ONLY=.*/CONFIG_SECTION_MISMATCH_WARN_ONLY=y/' out/.config
 
@@ -166,7 +181,7 @@ jobs:
             || eval make -j$(nproc) O=out $K_FLAGS Image.gz \
             || eval make -j$(nproc) O=out $K_FLAGS Image) 2>&1 | tee out/build.log || {
             echo "=== ACTUAL ERRORS ==="
-            grep -n -E "error:|undefined reference|multiple definition|No such file or directory" out/build.log | tail -n 50 || true
+            grep -n -E "error:|undefined reference|multiple definition|No such file or directory|dangerous relocation" out/build.log | tail -n 50 || true
             echo "=== TAIL OF LOG ==="
             tail -n 50 out/build.log
             exit 1
