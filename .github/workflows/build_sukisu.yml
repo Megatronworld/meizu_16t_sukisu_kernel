@@ -149,6 +149,8 @@ jobs:
             -d FUNCTION_TRACER \
             -d FUNCTION_GRAPH_TRACER \
             -d FTRACE \
+            -d EFI_STUB \
+            -d MODVERSIONS \
             -e SECTION_MISMATCH_WARN_ONLY 2>/dev/null || true
 
           sed -i -e 's/CONFIG_CC_STACKPROTECTOR_STRONG=y/# CONFIG_CC_STACKPROTECTOR_STRONG is not set/' \
@@ -170,6 +172,10 @@ jobs:
                  -e 's/^CONFIG_FUNCTION_GRAPH_TRACER=.*/# CONFIG_FUNCTION_GRAPH_TRACER is not set/' \
                  -e 's/CONFIG_FTRACE=y/# CONFIG_FTRACE is not set/' \
                  -e 's/^CONFIG_FTRACE=.*/# CONFIG_FTRACE is not set/' \
+                 -e 's/CONFIG_EFI_STUB=y/# CONFIG_EFI_STUB is not set/' \
+                 -e 's/^CONFIG_EFI_STUB=.*/# CONFIG_EFI_STUB is not set/' \
+                 -e 's/CONFIG_MODVERSIONS=y/# CONFIG_MODVERSIONS is not set/' \
+                 -e 's/^CONFIG_MODVERSIONS=.*/# CONFIG_MODVERSIONS is not set/' \
                  -e 's/# CONFIG_SECTION_MISMATCH_WARN_ONLY is not set/CONFIG_SECTION_MISMATCH_WARN_ONLY=y/' \
                  -e 's/^CONFIG_SECTION_MISMATCH_WARN_ONLY=.*/CONFIG_SECTION_MISMATCH_WARN_ONLY=y/' out/.config
 
@@ -177,7 +183,7 @@ jobs:
             echo 'CONFIG_SECTION_MISMATCH_WARN_ONLY=y' >> out/.config
           fi
 
-          grep -E '^CONFIG_(KPM|DYNAMIC_DEBUG|KALLSYMS|RELOCATABLE|RANDOMIZE_BASE|MODULES)' out/.config || true
+          grep -E '^CONFIG_(KPM|DYNAMIC_DEBUG|KALLSYMS|EFI_STUB|MODVERSIONS|MODULES)' out/.config || true
 
           (yes "1" || true) | eval make -j$(nproc) O=out $K_FLAGS olddefconfig
 
