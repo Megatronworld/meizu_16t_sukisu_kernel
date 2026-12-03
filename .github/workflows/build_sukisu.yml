@@ -50,167 +50,128 @@ jobs:
           #include <asm/pgtable.h>
           #endif
           SHIM_EOF
-
           cat << 'SHIM_EOF' > include/linux/minmax.h
           #ifndef _LINUX_MINMAX_SHIM_H
           #define _LINUX_MINMAX_SHIM_H
           #include <linux/kernel.h>
           #endif
           SHIM_EOF
-
           mkdir -p include/vdso
           : > include/vdso/datapage.h
           : > include/vdso/clocksource.h
-
           cat << 'COMPAT_EOF' > include/linux/sukisu_compat.h
           #ifndef _SUKISU_COMPAT_H
           #define _SUKISU_COMPAT_H
-
           #ifndef __ASSEMBLY__
           #include <linux/types.h>
           #include <linux/string.h>
-
           #ifndef __user
           #define __user
           #endif
-
           #ifndef _SIZE_T
           #define _SIZE_T
           typedef __SIZE_TYPE__ size_t;
           #endif
-
           #ifndef _LOFF_T
           #define _LOFF_T
           typedef long long loff_t;
           #endif
-
           #ifndef __HAVE_ARCH___POLL_T
           #define __HAVE_ARCH___POLL_T
           typedef unsigned int __poll_t;
           #endif
-
           #ifndef SECCOMP_ARCH_NATIVE_NR
           #define SECCOMP_ARCH_NATIVE_NR 512
           #endif
-
           #ifndef TWA_RESUME
           #define TWA_RESUME true
           #endif
-
           #ifndef TWA_SIGNAL
           #define TWA_SIGNAL true
           #endif
-
           #ifndef TWA_NMI
           #define TWA_NMI false
           #endif
-
           #ifndef POLLIN
           #define POLLIN 0x0001
           #endif
-
           #ifndef POLLPRI
           #define POLLPRI 0x0002
           #endif
-
           #ifndef POLLOUT
           #define POLLOUT 0x0004
           #endif
-
           #ifndef POLLERR
           #define POLLERR 0x0008
           #endif
-
           #ifndef POLLHUP
           #define POLLHUP 0x0010
           #endif
-
           #ifndef POLLRDNORM
           #define POLLRDNORM 0x0040
           #endif
-
           #ifndef POLLRDBAND
           #define POLLRDBAND 0x0080
           #endif
-
           #ifndef POLLWRNORM
           #define POLLWRNORM 0x0100
           #endif
-
           #ifndef POLLWRBAND
           #define POLLWRBAND 0x0200
           #endif
-
           #ifndef POLLMSG
           #define POLLMSG 0x0400
           #endif
-
           #ifndef EPOLLIN
           #define EPOLLIN POLLIN
           #endif
-
           #ifndef EPOLLPRI
           #define EPOLLPRI POLLPRI
           #endif
-
           #ifndef EPOLLOUT
           #define EPOLLOUT POLLOUT
           #endif
-
           #ifndef EPOLLERR
           #define EPOLLERR POLLERR
           #endif
-
           #ifndef EPOLLHUP
           #define EPOLLHUP POLLHUP
           #endif
-
           #ifndef EPOLLRDNORM
           #define EPOLLRDNORM POLLRDNORM
           #endif
-
           #ifndef EPOLLRDBAND
           #define EPOLLRDBAND POLLRDBAND
           #endif
-
           #ifndef EPOLLWRNORM
           #define EPOLLWRNORM POLLWRNORM
           #endif
-
           #ifndef EPOLLWRBAND
           #define EPOLLWRBAND POLLWRBAND
           #endif
-
           #ifndef EPOLLMSG
           #define EPOLLMSG POLLMSG
           #endif
-
           #ifndef EPOLLET
           #define EPOLLET (1U << 31)
           #endif
-
           #ifndef EPOLLONESHOT
           #define EPOLLONESHOT (1U << 30)
           #endif
-
           #ifndef EPOLLWAKEUP
           #define EPOLLWAKEUP (1U << 29)
           #endif
-
           #ifndef EPOLLEXCLUSIVE
           #define EPOLLEXCLUSIVE (1U << 28)
           #endif
-
           #ifndef REMAP_FILE_DEDUP
           #define REMAP_FILE_DEDUP (1 << 0)
           #endif
-
           struct pt_regs;
           #ifndef _LINUX_SYSCALL_FN_T_DEFINED
           #define _LINUX_SYSCALL_FN_T_DEFINED
           typedef long (*syscall_fn_t)(const struct pt_regs *);
           #endif
-
           __attribute__((weak)) unsigned long nohz_flags(int cpu) { return 0; }
           __attribute__((weak)) void __bad_copy_from(void) {}
           __attribute__((weak)) void __bad_copy_to(void) {}
@@ -220,28 +181,21 @@ jobs:
           __attribute__((weak)) void __write_overflow2(void) {}
           __attribute__((weak)) void __read_overflow2_field(void) {}
           __attribute__((weak)) void __write_overflow2_field(void) {}
-
           #ifndef FULL_THROTTLE_BOOST
           #define FULL_THROTTLE_BOOST 0
           #endif
-
           #ifndef CONSERVATIVE_BOOST
           #define CONSERVATIVE_BOOST 0
           #endif
-
           #ifndef NO_BOOST
           #define NO_BOOST 0
           #endif
-
           #ifndef EFI_HAVE_STUB
           #define EFI_HAVE_STUB 1
           #endif
-
           #endif /* __ASSEMBLY__ */
-
           #endif /* _SUKISU_COMPAT_H */
           COMPAT_EOF
-
           mkdir -p out
           DEFCONFIG=$(find arch/arm64/configs -maxdepth 2 -type f \( -iname "*16t*" -o -iname "*meizu*" \) | head -n 1)
           REL_DEFCONFIG="vendor/sm8150_defconfig"
@@ -308,9 +262,7 @@ jobs:
           if os.path.exists(lds):
               s = open(lds, 'r', encoding='utf-8', errors='ignore').read()
               orig = s
-              # 若已有独立 .bss.rtic 输出段定义，先去掉避免重复
               s = re.sub(r'\.bss\.rtic\s*\([^)]*\)\s*:\s*\{[^}]*\}', '', s)
-              # 若尚未包含 *(.bss.rtic)，并入 .bss 段内
               if '.bss.rtic' not in s:
                   s_new, n = re.subn(r'(\*\(\.bss\))', r'\1 *(.bss.rtic)', s, count=1)
                   if n == 0:
@@ -325,22 +277,7 @@ jobs:
           hdr = 'include/linux/sukisu_compat.h'
           if os.path.exists(hdr):
               s = open(hdr, 'r', encoding='utf-8', errors='ignore').read()
-              add = """
-          #ifdef __section
-          #undef __section
-          #define __section(S) __attribute__((__section__(S)))
-          #endif
-          #define bss_rtic ".bss"
-          """
               if 'bss_rtic' not in s and '__section(".bss.rtic")' not in s:
-                  # 拦截源码中对 .bss.rtic 的段声明（若头文件先于源码包含）
-                  patch = """
-          #ifndef _RTIC_REDIR_DEFINED
-          #define _RTIC_REDIR_DEFINED
-          #endif
-          """
-                  # 在源码里把 ".bss.rtic" 替换为 ".bss" 更直接
-                  import glob
                   cnt = 0
                   for root in ['security/selinux', 'drivers', 'mm', 'kernel', 'arch/arm64']:
                       for dp, _, fns in os.walk(root):
@@ -373,12 +310,10 @@ jobs:
           KCFGFIX
           python3 - << 'KSFIX'
           import os, re
-
           kc = 'scripts/kallsyms.c'
           if os.path.exists(kc):
               s = open(kc, 'r', encoding='utf-8', errors='ignore').read()
               if 'out of range in relative mode' in s and '/* patched kallsyms range */' not in s:
-                  # 注释掉触发该错误退出的条件分支
                   s_new = re.sub(
                       r'if\s*\([^)]*\)\s*\{[^}]*out of range in relative mode[^}]*\}',
                       '/* patched kallsyms range */',
@@ -394,7 +329,6 @@ jobs:
                   if s_new != s:
                       open(kc, 'w', encoding='utf-8').write(s_new)
                       print("Patched scripts/kallsyms.c to bypass relative range failure")
-
           for fn in ['init/Kconfig', 'out/.config']:
               if os.path.exists(fn):
                   fc = open(fn, 'r', encoding='utf-8', errors='ignore').read()
@@ -413,7 +347,6 @@ jobs:
           print("Ensured CONFIG_KALLSYMS_BASE_RELATIVE is disabled after olddefconfig")
           KALLSYMSEOF
 
-
       - name: 5. Build kernel image
         run: |
           sed -i 's/^YYLTYPE yylloc;/extern YYLTYPE yylloc;/' scripts/dtc/dtc-lexer.lex.c 2>/dev/null || true
@@ -430,7 +363,6 @@ jobs:
               print("=== ipa.c 5975-5998 ===")
               for i in range(max(0, 5974), min(len(lines), 5998)):
                   print(f"{i+1}: {lines[i]}")
-              # 在 5980~5995 行范围内查找 copy_from_user(a, b, c) 并做安全 clamp
               block = '\n'.join(lines[max(0, 5979):min(len(lines), 5995)])
               m = re.search(r'copy_from_user\s*\(\s*([^,]+?)\s*,\s*([^,]+?)\s*,\s*([^)]+?)\s*\)', block, re.DOTALL)
               if m:
@@ -443,7 +375,9 @@ jobs:
                   print("Patched target copy_from_user near line 5989:", new_call)
           IPAFN
           set -o pipefail
-          (make -j$(nproc) O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCFLAGS="-fcommon" KCFLAGS="-include linux/sukisu_compat.h" Image.gz-dtb             || make -j$(nproc) O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCFLAGS="-fcommon" KCFLAGS="-include linux/sukisu_compat.h" Image.gz             || make -j$(nproc) O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCFLAGS="-fcommon" KCFLAGS="-include linux/sukisu_compat.h" Image) 2>&1 | tee out/build.log || { echo "=== FIRST ERRORS ==="; echo "=== TAIL OF build.log ==="; tail -n 80 out/build.log; echo "=== KEYWORD MATCHES ==="; grep -n -E "(error:|Error [0-9]+|FATAL:|undefined reference|multiple definition|dangerous relocation)" out/build.log | grep -v "KERN_ERR" | tail -n 20; exit 1; }
+          (make -j$(nproc) O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCFLAGS="-fcommon" KCFLAGS="-include linux/sukisu_compat.h" Image.gz-dtb \
+            || make -j$(nproc) O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCFLAGS="-fcommon" KCFLAGS="-include linux/sukisu_compat.h" Image.gz \
+            || make -j$(nproc) O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCFLAGS="-fcommon" KCFLAGS="-include linux/sukisu_compat.h" Image) 2>&1 | tee out/build.log || { echo "=== FIRST ERRORS ==="; echo "=== TAIL OF build.log ==="; tail -n 80 out/build.log; echo "=== KEYWORD MATCHES ==="; grep -n -E "(error:|Error [0-9]+|FATAL:|undefined reference|multiple definition|dangerous relocation)" out/build.log | grep -v "KERN_ERR" | tail -n 20; exit 1; }
           ls -la out/arch/arm64/boot/
 
       - name: 6. Package AnyKernel3 zip
@@ -471,7 +405,6 @@ jobs:
         run: |
           python3 - << 'AKFORCE'
           import os, zipfile, shutil, re
-
           def patch_ak_text(s: str) -> str:
               out_lines = []
               replaced_block = False
@@ -496,7 +429,6 @@ jobs:
               if not replaced_block:
                   out_lines.append('BLOCK=/dev/block/by-name/boot;')
               return '\n'.join(out_lines) + '\n'
-
           patched_files = 0
           for root, dirs, files in os.walk('.'):
               if '.git' in root.split(os.sep):
@@ -529,12 +461,35 @@ jobs:
                               patched_files += 1
                       except zipfile.BadZipFile:
                           pass
-
           print(f"[AKFORCE] Total patched targets: {patched_files}")
           assert patched_files > 0, "No anykernel.sh or AnyKernel3 zip found after packaging!"
           AKFORCE
-      - name: 7. Upload artifact
+
+      - name: 6.5 Pack new-boot.img with magiskboot
+        run: |
+          set -e
+          wget -O stock_boot.img "https://github.com/Megatronworld/meizu_16t_sukisu_kernel/releases/download/meizu-boot/boot.img"
+          KIMG=""
+          for c in out/arch/arm64/boot/Image.gz-dtb out/arch/arm64/boot/Image.gz out/arch/arm64/boot/Image; do
+            if [ -f "$c" ]; then
+              KIMG="$c"
+              break
+            fi
+          done
+          test -n "$KIMG"
+          wget -qO magisk.apk https://github.com/topjohnwu/Magisk/releases/download/v28.1/Magisk-v28.1.apk
+          unzip -p magisk.apk lib/x86_64/libmagiskboot.so > magiskboot
+          chmod +x magiskboot
+          mkdir -p boot_pack && cd boot_pack
+          ../magiskboot unpack ../stock_boot.img
+          cp "../$KIMG" kernel
+          ../magiskboot repack ../stock_boot.img ../new-boot.img
+          ls -lh ../new-boot.img
+
+      - name: 7. Upload artifacts
         uses: actions/upload-artifact@v4
         with:
           name: Meizu16T-SukiSU-Kernel
-          path: Meizu16T-SukiSU-Kernel.zip
+          path: |
+            Meizu16T-SukiSU-Kernel.zip
+            new-boot.img
