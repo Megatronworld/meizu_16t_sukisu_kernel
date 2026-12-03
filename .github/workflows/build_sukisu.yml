@@ -24,7 +24,7 @@ jobs:
           curl -LSs "https://raw.githubusercontent.com/SukiSU-Ultra/SukiSU-Ultra/main/kernel/setup.sh" | bash -s main || true
           git checkout kernel/sched/ 2>/dev/null || true
 
-      - name: 4. Prepare compat headers and fix wrapper
+      - name: 4. Prepare compat headers, fix wrapper and ipa.c
         run: |
           set -e
           cat << 'SHIM_EOF' > include/linux/pgtable.h
@@ -87,6 +87,25 @@ jobs:
           #endif /* __ASSEMBLY__ */
           #endif /* _SUKISU_COMPAT_H */
           COMPAT_EOF
+
+          python3 - << 'IPAFIX'
+          import os, re
+          p = 'drivers/platform/msm/ipa/ipa_v3/ipa.c'
+          if os.path.exists(p):
+              lines = open(p, 'r', encoding='utf-8', errors='ignore').read().splitlines()
+              start = max(0, 5975)
+              end = min(len(lines), 6000)
+              block = '\n'.join(lines[start:end])
+              m = re.search(r'(copy_from_user\s*\(\s*)([^,]+?)(\s*,\s*)([^,]+?)(\s*,\s*)([^)]+?)(\s*\))', block, re.DOTALL)
+              if m:
+                  dst = m.group(2).strip()
+                  sz = m.group(6).strip()
+                  replacement = f"{m.group(1)}{dst}{m.group(3)}{m.group(4)}{m.group(5)}min_t(size_t, (size_t)({sz}), sizeof({dst})){m.group(7)}"
+                  new_block = block.replace(m.group(0), replacement, 1)
+                  lines[start:end] = new_block.splitlines()
+                  open(p, 'w', encoding='utf-8').write('\n'.join(lines) + '\n')
+                  print("Patched ipa.c copy_from_user size clamp:", replacement)
+          IPAFIX
 
           sed -i 's/^YYLTYPE yylloc;/extern YYLTYPE yylloc;/' scripts/dtc/dtc-lexer.lex.c 2>/dev/null || true
 
