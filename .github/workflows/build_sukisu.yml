@@ -230,7 +230,6 @@ jobs:
       - name: 5. Configure and build kernel image
         run: |
           set -e
-          set -o pipefail
           mkdir -p out
           REL_DEFCONFIG="vendor/sm8150_defconfig"
           K_FLAGS='ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCFLAGS="-fcommon -Wno-error" KCFLAGS="-include linux/sukisu_compat.h -Wno-error"'
@@ -251,8 +250,9 @@ jobs:
                  -e 's/CONFIG_FORTIFY_SOURCE=y/# CONFIG_FORTIFY_SOURCE is not set/' \
                  -e 's/^CONFIG_FORTIFY_SOURCE=.*/# CONFIG_FORTIFY_SOURCE is not set/' out/.config
 
-          yes "1" | eval make -j$(nproc) O=out $K_FLAGS olddefconfig
+          (yes "1" || true) | eval make -j$(nproc) O=out $K_FLAGS olddefconfig
 
+          set -o pipefail
           (eval make -j$(nproc) O=out $K_FLAGS Image.gz-dtb \
             || eval make -j$(nproc) O=out $K_FLAGS Image.gz \
             || eval make -j$(nproc) O=out $K_FLAGS Image) 2>&1 | tee out/build.log || {
