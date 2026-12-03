@@ -150,7 +150,7 @@ jobs:
             -d FUNCTION_GRAPH_TRACER \
             -d FTRACE \
             -d EFI_STUB \
-            -d MODVERSIONS \
+            -d EFI \
             -e SECTION_MISMATCH_WARN_ONLY 2>/dev/null || true
 
           sed -i -e 's/CONFIG_CC_STACKPROTECTOR_STRONG=y/# CONFIG_CC_STACKPROTECTOR_STRONG is not set/' \
@@ -174,6 +174,8 @@ jobs:
                  -e 's/^CONFIG_FTRACE=.*/# CONFIG_FTRACE is not set/' \
                  -e 's/CONFIG_EFI_STUB=y/# CONFIG_EFI_STUB is not set/' \
                  -e 's/^CONFIG_EFI_STUB=.*/# CONFIG_EFI_STUB is not set/' \
+                 -e 's/CONFIG_EFI=y/# CONFIG_EFI is not set/' \
+                 -e 's/^CONFIG_EFI=.*/# CONFIG_EFI is not set/' \
                  -e 's/CONFIG_MODVERSIONS=y/# CONFIG_MODVERSIONS is not set/' \
                  -e 's/^CONFIG_MODVERSIONS=.*/# CONFIG_MODVERSIONS is not set/' \
                  -e 's/# CONFIG_SECTION_MISMATCH_WARN_ONLY is not set/CONFIG_SECTION_MISMATCH_WARN_ONLY=y/' \
@@ -183,9 +185,14 @@ jobs:
             echo 'CONFIG_SECTION_MISMATCH_WARN_ONLY=y' >> out/.config
           fi
 
-          grep -E '^CONFIG_(KPM|DYNAMIC_DEBUG|KALLSYMS|EFI_STUB|MODVERSIONS|MODULES)' out/.config || true
-
           (yes "1" || true) | eval make -j$(nproc) O=out $K_FLAGS olddefconfig
+
+          # 防止 olddefconfig 重新把 EFI_STUB / EFI / MODVERSIONS 选回来
+          sed -i -e 's/^CONFIG_EFI_STUB=.*/# CONFIG_EFI_STUB is not set/' \
+                 -e 's/^CONFIG_EFI=.*/# CONFIG_EFI is not set/' \
+                 -e 's/^CONFIG_MODVERSIONS=.*/# CONFIG_MODVERSIONS is not set/' out/.config
+
+          grep -E '^CONFIG_(KPM|DYNAMIC_DEBUG|KALLSYMS|EFI_STUB|EFI|MODVERSIONS|MODULES)' out/.config || true
 
           set -o pipefail
           (eval make -j$(nproc) O=out $K_FLAGS Image.gz-dtb \
