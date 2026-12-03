@@ -38,7 +38,6 @@ jobs:
               if 'IRQ_TYPE_LEVEL_HIGH' not in s:
                   open(p, 'w', encoding='utf-8').write('#ifndef IRQ_TYPE_LEVEL_HIGH\n#define IRQ_TYPE_LEVEL_HIGH 4\n#endif\n' + s)
           " || true
-          find . -type f \( -name "*.c" -o -name "*.h" \) 2>/dev/null | xargs sed -i '/#error/d' || true
 
       - name: 4. Write compat headers and configure defconfig
         run: |
@@ -197,187 +196,17 @@ jobs:
           #endif /* _SUKISU_COMPAT_H */
           COMPAT_EOF
           mkdir -p out
-          DEFCONFIG=$(find arch/arm64/configs -maxdepth 2 -type f \( -iname "*16t*" -o -iname "*meizu*" \) | head -n 1)
           REL_DEFCONFIG="vendor/sm8150_defconfig"
-          REL_DEFCONFIG="${REL_DEFCONFIG#arch/arm64/configs/}"
           make -j$(nproc) O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- KCFLAGS="-include linux/sukisu_compat.h" "$REL_DEFCONFIG"
-          scripts/config --file out/.config -d CC_STACKPROTECTOR_STRONG -d CC_STACKPROTECTOR_REGULAR -e CC_STACKPROTECTOR_NONE 2>/dev/null || sed -i -e 's/CONFIG_CC_STACKPROTECTOR_STRONG=y/# CONFIG_CC_STACKPROTECTOR_STRONG is not set/' -e 's/CONFIG_CC_STACKPROTECTOR_REGULAR=y/# CONFIG_CC_STACKPROTECTOR_REGULAR is not set/' -e 's/# CONFIG_CC_STACKPROTECTOR_NONE is not set/CONFIG_CC_STACKPROTECTOR_NONE=y/' out/.config
-          git checkout -- drivers/platform/msm/ipa/ipa_v3/ipa.c 2>/dev/null || true
-          scripts/config --file out/.config -d FORTIFY_SOURCE 2>/dev/null || sed -i 's/CONFIG_FORTIFY_SOURCE=y/# CONFIG_FORTIFY_SOURCE is not set/' out/.config
-          scripts/config --file out/.config -e SECTION_MISMATCH_WARN_ONLY 2>/dev/null || (grep -q "^CONFIG_SECTION_MISMATCH_WARN_ONLY=" out/.config && sed -i "s/^CONFIG_SECTION_MISMATCH_WARN_ONLY=.*/CONFIG_SECTION_MISMATCH_WARN_ONLY=y/" out/.config || echo "CONFIG_SECTION_MISMATCH_WARN_ONLY=y" >> out/.config)
-          python3 - << 'FTRACEEOF'
-          p = 'out/.config'
-          try:
-              s = open(p, 'r', encoding='utf-8', errors='ignore').read()
-              disable_opts = [
-                  'CONFIG_DYNAMIC_FTRACE_WITH_REGS',
-                  'CONFIG_DYNAMIC_FTRACE',
-                  'CONFIG_FUNCTION_GRAPH_TRACER',
-                  'CONFIG_FUNCTION_TRACER',
-                  'CONFIG_FTRACE_SYSCALLS',
-                  'CONFIG_FTRACE',
-              ]
-              for opt in disable_opts:
-                  s = s.replace(f"{opt}=y", f"# {opt} is not set")
-              open(p, 'w', encoding='utf-8').write(s)
-              print("Disabled FTRACE/mcount_loc options in out/.config")
-          except FileNotFoundError:
-              pass
-          FTRACEEOF
-          python3 - << 'DDEBUGEOF'
-          p = 'out/.config'
-          try:
-              s = open(p, 'r', encoding='utf-8', errors='ignore').read()
-              for opt in ['CONFIG_DYNAMIC_DEBUG', 'CONFIG_DYNAMIC_DEBUG_CORE']:
-                  s = s.replace(f"{opt}=y", f"# {opt} is not set")
-              open(p, 'w', encoding='utf-8').write(s)
-              print("Disabled DYNAMIC_DEBUG / __verbose relocation in out/.config")
-          except FileNotFoundError:
-              pass
-          DDEBUGEOF
-          python3 - << 'MODVEREOF'
-          p = 'out/.config'
-          try:
-              s = open(p, 'r', encoding='utf-8', errors='ignore').read()
-              s = s.replace("CONFIG_MODVERSIONS=y", "# CONFIG_MODVERSIONS is not set")
-              open(p, 'w', encoding='utf-8').write(s)
-              print("Disabled CONFIG_MODVERSIONS")
-          except FileNotFoundError:
-              pass
-          MODVEREOF
-          python3 - << 'RTICEOF'
-          import re
-          p = 'out/.config'
-          try:
-              s = open(p, 'r', encoding='utf-8', errors='ignore').read()
-              s_new, n = re.subn(r'^(CONFIG_[A-Z0-9_]*RTIC[A-Z0-9_]*)=y$', r'# \1 is not set', s, flags=re.M)
-              open(p, 'w', encoding='utf-8').write(s_new)
-              print(f"Disabled {n} RTIC config options in out/.config")
-          except FileNotFoundError:
-              pass
-          RTICEOF
-          python3 - << 'LDSEOF'
-          import os, re
-          lds = 'arch/arm64/kernel/vmlinux.lds.S'
-          if os.path.exists(lds):
-              s = open(lds, 'r', encoding='utf-8', errors='ignore').read()
-              orig = s
-              s = re.sub(r'\.bss\.rtic\s*\([^)]*\)\s*:\s*\{[^}]*\}', '', s)
-              if '.bss.rtic' not in s:
-                  s_new, n = re.subn(r'(\*\(\.bss\))', r'\1 *(.bss.rtic)', s, count=1)
-                  if n == 0:
-                      s_new, n = re.subn(r'(BSS_SECTION\s*\([^)]*\))', r'\1 *(.bss.rtic)', s, count=1)
-                  s = s_new
-              if s != orig:
-                  open(lds, 'w', encoding='utf-8').write(s)
-                  print("Patched arch/arm64/kernel/vmlinux.lds.S to merge .bss.rtic into .bss")
-          LDSEOF
-          python3 - << 'RTICHDR'
-          import os
-          hdr = 'include/linux/sukisu_compat.h'
-          if os.path.exists(hdr):
-              s = open(hdr, 'r', encoding='utf-8', errors='ignore').read()
-              if 'bss_rtic' not in s and '__section(".bss.rtic")' not in s:
-                  cnt = 0
-                  for root in ['security/selinux', 'drivers', 'mm', 'kernel', 'arch/arm64']:
-                      for dp, _, fns in os.walk(root):
-                          for fn in fns:
-                              if fn.endswith(('.c', '.h', '.S')):
-                                  fp = os.path.join(dp, fn)
-                                  try:
-                                      fc = open(fp, 'r', encoding='utf-8', errors='ignore').read()
-                                      if '.bss.rtic' in fc:
-                                          open(fp, 'w', encoding='utf-8').write(fc.replace('.bss.rtic', '.bss'))
-                                          cnt += 1
-                                  except Exception:
-                                      pass
-                  print(f"Replaced .bss.rtic with .bss in {cnt} source files")
-          RTICHDR
-          python3 - << 'KCFGFIX'
-          import os, re
-          kcfg = 'init/Kconfig'
-          if os.path.exists(kcfg):
-              s = open(kcfg, 'r', encoding='utf-8', errors='ignore').read()
-              s_new = re.sub(
-                  r'(config KALLSYMS_BASE_RELATIVE[ \t]*\n.*?)(?:default y)',
-                  r'\1default n',
-                  s,
-                  flags=re.S
-              )
-              if s_new != s:
-                  open(kcfg, 'w', encoding='utf-8').write(s_new)
-                  print("Patched init/Kconfig: KALLSYMS_BASE_RELATIVE default n")
-          KCFGFIX
-          python3 - << 'KSFIX'
-          import os, re
-          kc = 'scripts/kallsyms.c'
-          if os.path.exists(kc):
-              s = open(kc, 'r', encoding='utf-8', errors='ignore').read()
-              if 'out of range in relative mode' in s and '/* patched kallsyms range */' not in s:
-                  s_new = re.sub(
-                      r'if\s*\([^)]*\)\s*\{[^}]*out of range in relative mode[^}]*\}',
-                      '/* patched kallsyms range */',
-                      s,
-                      flags=re.S
-                  )
-                  if s_new == s:
-                      s_new = re.sub(
-                          r'[^\n;]*out of range in relative mode[^;]*;',
-                          '/* patched kallsyms range */',
-                          s
-                      )
-                  if s_new != s:
-                      open(kc, 'w', encoding='utf-8').write(s_new)
-                      print("Patched scripts/kallsyms.c to bypass relative range failure")
-          for fn in ['init/Kconfig', 'out/.config']:
-              if os.path.exists(fn):
-                  fc = open(fn, 'r', encoding='utf-8', errors='ignore').read()
-                  fc2 = fc.replace('CONFIG_KALLSYMS_BASE_RELATIVE=y', '# CONFIG_KALLSYMS_BASE_RELATIVE is not set')
-                  if fc2 != fc:
-                      open(fn, 'w', encoding='utf-8').write(fc2)
-          KSFIX
           make -j$(nproc) O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- KCFLAGS="-include linux/sukisu_compat.h" olddefconfig
-          python3 - << 'KALLSYMSEOF'
-          import subprocess
-          p = 'out/.config'
-          subprocess.run(['scripts/config', '--file', p, '--disable', 'KALLSYMS_BASE_RELATIVE'], check=False)
-          s = open(p, 'r', encoding='utf-8', errors='ignore').read()
-          s = s.replace("CONFIG_KALLSYMS_BASE_RELATIVE=y", "# CONFIG_KALLSYMS_BASE_RELATIVE is not set")
-          open(p, 'w', encoding='utf-8').write(s)
-          print("Ensured CONFIG_KALLSYMS_BASE_RELATIVE is disabled after olddefconfig")
-          KALLSYMSEOF
 
       - name: 5. Build kernel image
         run: |
           sed -i 's/^YYLTYPE yylloc;/extern YYLTYPE yylloc;/' scripts/dtc/dtc-lexer.lex.c 2>/dev/null || true
-          if [ -f scripts/gcc-wrapper.py ]; then python3 -c "import base64; open('scripts/gcc-wrapper.py', 'wb').write(base64.b64decode('IyEvdXNyL2Jpbi9lbnYgcHl0aG9uMwppbXBvcnQgb3MsIHN1YnByb2Nlc3MsIHN5cwoKZGVmIG1haW4oKToKICAgIGFyZ3MgPSBzeXMuYXJndlsxOl0KICAgIGlmIG5vdCBhcmdzOgogICAgICAgIHJldHVybiAxCiAgICBpZiBvcy5wYXRoLmJhc2VuYW1lKGFyZ3NbMF0pLnN0YXJ0c3dpdGgoJ2djYy13cmFwcGVyJyk6CiAgICAgICAgYXJncyA9IGFyZ3NbMTpdCiAgICByZXMgPSBzdWJwcm9jZXNzLnJ1bihhcmdzLCBzdGRvdXQ9c3VicHJvY2Vzcy5QSVBFLCBzdGRlcnI9c3VicHJvY2Vzcy5QSVBFKQogICAgaWYgcmVzLnN0ZG91dDoKICAgICAgICBzeXMuc3Rkb3V0LmJ1ZmZlci53cml0ZShyZXMuc3Rkb3V0KQogICAgICAgIHN5cy5zdGRvdXQuYnVmZmVyLmZsdXNoKCkKICAgIGlmIHJlcy5zdGRlcnI6CiAgICAgICAgc3lzLnN0ZGVyci5idWZmZXIud3JpdGUocmVzLnN0ZGVycikKICAgICAgICBzeXMuc3RkZXJyLmJ1ZmZlci5mbHVzaCgpCiAgICByZXR1cm4gcmVzLnJldHVybmNvZGUKCmlmIF9fbmFtZV9fID09ICdfX21haW5fXyc6CiAgICBzeXMuZXhpdChtYWluKCkpCg=='))" && chmod +x scripts/gcc-wrapper.py; fi
-          REL_DEFCONFIG="${REL_DEFCONFIG:-vendor/sm8150_defconfig}"
-          echo "Using defconfig: $REL_DEFCONFIG"
-          ls -la arch/arm64/configs/ arch/arm64/configs/vendor/ 2>/dev/null | head -n 40 || true
-          python3 -c "import os, re; p='drivers/platform/msm/ipa/ipa_v3/ipa.c'; s = open(p, 'r', encoding='utf-8', errors='ignore').read() if os.path.exists(p) else ''; s = s.replace('ssize_t ipa3_write(', '/* _SUKISU_IPA_GUARD_ */\\nssize_t ipa3_write(', 1) if (s and '_SUKISU_IPA_GUARD_' not in s) else s; s = re.sub(r'(copy_from_user\\s*\\(\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*,\\s*[^,]+,\\s*)([^)]+)(\\s*\\))', lambda m: f'{m.group(1)}(({m.group(3)}) > sizeof({m.group(2)}) ? sizeof({m.group(2)}) : ({m.group(3)})){m.group(4)}' if m.group(2) in ('buf','kbuf','cmd_buf','data','msg') else m.group(0), s) if s else s; open(p, 'w', encoding='utf-8').write(s) if s else None"
-          python3 - << 'IPAFN'
-          import os, re
-          p = 'drivers/platform/msm/ipa/ipa_v3/ipa.c'
-          if os.path.exists(p):
-              lines = open(p, 'r', encoding='utf-8', errors='ignore').read().splitlines()
-              print("=== ipa.c 5975-5998 ===")
-              for i in range(max(0, 5974), min(len(lines), 5998)):
-                  print(f"{i+1}: {lines[i]}")
-              block = '\n'.join(lines[max(0, 5979):min(len(lines), 5995)])
-              m = re.search(r'copy_from_user\s*\(\s*([^,]+?)\s*,\s*([^,]+?)\s*,\s*([^)]+?)\s*\)', block, re.DOTALL)
-              if m:
-                  dst, src, sz = m.group(1).strip(), m.group(2).strip(), m.group(3).strip()
-                  old_call = m.group(0)
-                  new_call = f"copy_from_user({dst}, {src}, (size_t)({sz}) < sizeof({dst}) ? (size_t)({sz}) : sizeof({dst}))"
-                  block_new = block.replace(old_call, new_call, 1)
-                  lines[max(0, 5979):min(len(lines), 5995)] = block_new.splitlines()
-                  open(p, 'w', encoding='utf-8').write('\n'.join(lines) + '\n')
-                  print("Patched target copy_from_user near line 5989:", new_call)
-          IPAFN
           set -o pipefail
           (make -j$(nproc) O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCFLAGS="-fcommon" KCFLAGS="-include linux/sukisu_compat.h" Image.gz-dtb \
             || make -j$(nproc) O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCFLAGS="-fcommon" KCFLAGS="-include linux/sukisu_compat.h" Image.gz \
-            || make -j$(nproc) O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCFLAGS="-fcommon" KCFLAGS="-include linux/sukisu_compat.h" Image) 2>&1 | tee out/build.log || { echo "=== FIRST ERRORS ==="; echo "=== TAIL OF build.log ==="; tail -n 80 out/build.log; echo "=== KEYWORD MATCHES ==="; grep -n -E "(error:|Error [0-9]+|FATAL:|undefined reference|multiple definition|dangerous relocation)" out/build.log | grep -v "KERN_ERR" | tail -n 20; exit 1; }
+            || make -j$(nproc) O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCFLAGS="-fcommon" KCFLAGS="-include linux/sukisu_compat.h" Image) 2>&1 | tee out/build.log || { tail -n 80 out/build.log; exit 1; }
           ls -la out/arch/arm64/boot/
 
       - name: 6. Package AnyKernel3 zip
@@ -477,11 +306,14 @@ jobs:
             fi
           done
           test -n "$KIMG"
+          echo "Using kernel image: $KIMG"
+          ls -lh "$KIMG"
           wget -qO magisk.apk https://github.com/topjohnwu/Magisk/releases/download/v28.1/Magisk-v28.1.apk
           unzip -p magisk.apk lib/x86_64/libmagiskboot.so > magiskboot
           chmod +x magiskboot
-          mkdir -p boot_pack && cd boot_pack
+          rm -rf boot_pack && mkdir -p boot_pack && cd boot_pack
           ../magiskboot unpack ../stock_boot.img
+          ls -la
           cp "../$KIMG" kernel
           ../magiskboot repack ../stock_boot.img ../new-boot.img
           ls -lh ../new-boot.img
