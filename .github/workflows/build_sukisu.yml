@@ -10,6 +10,7 @@ jobs:
       - name: 1. Clone kernel source
         run: |
           set -e
+          export GIT_TERMINAL_PROMPT=0
           git config --global --unset http.lowSpeedLimit 2>/dev/null || true
           git config --global --unset http.lowSpeedTime 2>/dev/null || true
           git config --global http.version HTTP/1.1
@@ -22,13 +23,13 @@ jobs:
           try_fetch_repo() {
             local url="$1"
             rm -rf .git
-            if timeout -k 15 300 git clone --depth=1 --single-branch --branch "$KERNEL_BRANCH" "$url" . 2>/dev/null; then
+            if timeout -k 15 300 git clone --depth=1 --single-branch --branch "$KERNEL_BRANCH" "$url" . >/dev/null 2>&1; then
               return 0
             fi
             rm -rf .git
             git init -q
             git remote add origin "$url"
-            if timeout -k 15 300 git fetch --depth=1 origin "$KERNEL_BRANCH" && git checkout -q FETCH_HEAD; then
+            if timeout -k 15 300 git fetch --depth=1 origin "$KERNEL_BRANCH" >/dev/null 2>&1 && git checkout -q FETCH_HEAD; then
               return 0
             fi
             return 1
@@ -36,11 +37,13 @@ jobs:
 
           cloned=0
           for i in 1 2 3; do
-            if try_fetch_repo "$KERNEL_MIRROR"; then
+            if git ls-remote --heads "$KERNEL_MIRROR" "$KERNEL_BRANCH" >/dev/null 2>&1 && try_fetch_repo "$KERNEL_MIRROR"; then
+              echo "Cloned kernel from mirror: $KERNEL_MIRROR"
               cloned=1
               break
             fi
             if try_fetch_repo "$KERNEL_UPSTREAM"; then
+              echo "Cloned kernel from upstream: $KERNEL_UPSTREAM"
               cloned=1
               break
             fi
@@ -59,6 +62,7 @@ jobs:
       - name: 3. Integrate SukiSU-Ultra
         run: |
           set -e
+          export GIT_TERMINAL_PROMPT=0
           git config --global --unset http.lowSpeedLimit 2>/dev/null || true
           git config --global --unset http.lowSpeedTime 2>/dev/null || true
           git config --global http.version HTTP/1.1
@@ -70,7 +74,7 @@ jobs:
           ok=0
           for i in 1 2 3; do
             rm -rf KernelSU KernelSU-Ultra
-            if timeout -k 10 180 git clone --depth=1 --single-branch --branch main "$SUKISU_MIRROR" KernelSU 2>/dev/null; then
+            if git ls-remote --heads "$SUKISU_MIRROR" main >/dev/null 2>&1 && timeout -k 10 180 git clone --depth=1 --single-branch --branch main "$SUKISU_MIRROR" KernelSU >/dev/null 2>&1; then
               [ -f KernelSU/kernel/setup.sh ] && (cd KernelSU && bash kernel/setup.sh main) || true
               ok=1
               break
