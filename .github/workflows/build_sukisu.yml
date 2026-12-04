@@ -187,7 +187,6 @@ jobs:
 
           (yes "1" || true) | eval make -j$(nproc) O=out $K_FLAGS olddefconfig
 
-          # 防止 olddefconfig 重新把 EFI_STUB / EFI / MODVERSIONS 选回来
           sed -i -e 's/^CONFIG_EFI_STUB=.*/# CONFIG_EFI_STUB is not set/' \
                  -e 's/^CONFIG_EFI=.*/# CONFIG_EFI is not set/' \
                  -e 's/^CONFIG_MODVERSIONS=.*/# CONFIG_MODVERSIONS is not set/' out/.config
@@ -211,8 +210,11 @@ jobs:
           set -e
           wget -O stock_boot.img "https://github.com/Megatronworld/meizu_16t_sukisu_kernel/releases/download/meizu-boot/boot.img"
 
+          echo "=== Built kernel images ==="
+          ls -lh out/arch/arm64/boot/Image* || true
+
           KIMG=""
-          for c in out/arch/arm64/boot/Image.gz-dtb out/arch/arm64/boot/Image.gz out/arch/arm64/boot/Image; do
+          for c in out/arch/arm64/boot/Image.gz out/arch/arm64/boot/Image.gz-dtb out/arch/arm64/boot/Image; do
             if [ -f "$c" ]; then
               KIMG="$c"
               break
@@ -227,7 +229,11 @@ jobs:
 
           rm -rf boot_pack && mkdir -p boot_pack && cd boot_pack
           ../magiskboot unpack ../stock_boot.img
+          echo "=== Unpacked stock_boot.img ==="
+          ls -lh
           cp "../$KIMG" kernel
+          echo "=== Replaced kernel size ==="
+          ls -lh kernel
           ../magiskboot repack ../stock_boot.img ../new-boot.img
           ls -lh ../new-boot.img
 
