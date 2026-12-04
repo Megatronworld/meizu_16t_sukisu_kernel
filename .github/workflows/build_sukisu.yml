@@ -143,18 +143,23 @@ jobs:
           COMPAT_EOF
 
           python3 - << 'EFIFIX'
-          import os
+          import os, re
           p = 'arch/arm64/kernel/efi-entry.S'
           if os.path.exists(p):
               lines = open(p, 'r', encoding='utf-8', errors='ignore').read().splitlines()
+              print("=== efi-entry.S lines 100-145 ===")
+              for idx in range(max(0, 99), min(len(lines), 145)):
+                  print(f"{idx+1}: {lines[idx]}")
               changed = False
               for idx, line in enumerate(lines):
-                  if 'stext_offset' in line and '.long' in line:
-                      lines[idx] = line.replace('.long', '.quad', 1)
-                      changed = True
+                  if 'stext_offset' in line:
+                      new_line = re.sub(r'\.(long|word)\b', '.quad', line)
+                      if new_line != line:
+                          lines[idx] = new_line
+                          changed = True
               if changed:
                   open(p, 'w', encoding='utf-8').write('\n'.join(lines) + '\n')
-                  print("Patched efi-entry.S stext_offset relocation width")
+                  print("Patched efi-entry.S stext_offset directive")
           EFIFIX
 
           python3 - << 'IPAFIX'
@@ -232,6 +237,7 @@ jobs:
               -d CC_STACKPROTECTOR_AUTO \
               -d MODVERSIONS \
               -d MODULE_REL_CRCS \
+              -d EFI_STUB \
               -e CC_STACKPROTECTOR_NONE \
               -e SECTION_MISMATCH_WARN_ONLY 2>/dev/null || true
             sed -i -e 's/^CONFIG_CC_STACKPROTECTOR_STRONG=.*/# CONFIG_CC_STACKPROTECTOR_STRONG is not set/' \
@@ -239,6 +245,7 @@ jobs:
                    -e 's/^CONFIG_CC_STACKPROTECTOR_AUTO=.*/# CONFIG_CC_STACKPROTECTOR_AUTO is not set/' \
                    -e 's/^CONFIG_MODVERSIONS=.*/# CONFIG_MODVERSIONS is not set/' \
                    -e 's/^CONFIG_MODULE_REL_CRCS=.*/# CONFIG_MODULE_REL_CRCS is not set/' \
+                   -e 's/^CONFIG_EFI_STUB=.*/# CONFIG_EFI_STUB is not set/' \
                    -e 's/^# CONFIG_CC_STACKPROTECTOR_NONE is not set/CONFIG_CC_STACKPROTECTOR_NONE=y/' \
                    -e 's/^# CONFIG_SECTION_MISMATCH_WARN_ONLY is not set/CONFIG_SECTION_MISMATCH_WARN_ONLY=y/' out/.config
             if ! grep -q '^CONFIG_CC_STACKPROTECTOR_NONE=' out/.config; then
