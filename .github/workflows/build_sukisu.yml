@@ -24,7 +24,7 @@ jobs:
           curl -LSs "https://raw.githubusercontent.com/SukiSU-Ultra/SukiSU-Ultra/main/kernel/setup.sh" | bash -s main || true
           git checkout kernel/sched/ 2>/dev/null || true
 
-      - name: 4. Prepare compat headers, fix wrapper and ipa.c
+      - name: 4. Prepare compat headers, fix wrapper, makefile and ipa.c
         run: |
           set -e
           cat << 'SHIM_EOF' > include/linux/pgtable.h
@@ -119,6 +119,7 @@ jobs:
                   return 1
               if os.path.basename(args[0]).startswith("gcc-wrapper"):
                   args = args[1:]
+              args = [a for a in args if a not in ("-fstack-protector-strong", "-fstack-protector", "-fstack-protector-all")]
               res = subprocess.run(args)
               return res.returncode
           if __name__ == "__main__":
@@ -127,24 +128,54 @@ jobs:
             chmod +x scripts/gcc-wrapper.py
           fi
 
+          python3 - << 'MAKEFILEFIX'
+          import re
+          with open("Makefile", "r", encoding="utf-8", errors="ignore") as f:
+              content = f.read()
+          content = re.sub(
+              r'ifdef CONFIG_CC_STACKPROTECTOR_STRONG\s*\n\s*\$\(error Cannot use CONFIG_CC_STACKPROTECTOR_STRONG:.*?\)\s*\n\s*endif',
+              '# bypassed CONFIG_CC_STACKPROTECTOR_STRONG check',
+              content,
+              flags=re.S
+          )
+          content = re.sub(
+              r'ifdef CONFIG_CC_STACKPROTECTOR_REGULAR\s*\n\s*\$\(error Cannot use CONFIG_CC_STACKPROTECTOR_REGULAR:.*?\)\s*\n\s*endif',
+              '# bypassed CONFIG_CC_STACKPROTECTOR_REGULAR check',
+              content,
+              flags=re.S
+          )
+          with open("Makefile", "w", encoding="utf-8") as f:
+              f.write(content)
+          print("Updated Makefile stack protector checks")
+          MAKEFILEFIX
+
       - name: 5. Configure and build kernel image
         run: |
           set -e
           mkdir -p out
           REL_DEFCONFIG="vendor/sm8150_defconfig"
-          K_FLAGS='ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- LD=ld.lld HOSTCFLAGS="-fcommon -Wno-error" KCFLAGS="-include linux/sukisu_compat.h -Wno-error"'
+          K_FLAGS='ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- LD=ld.lld HOSTCFLAGS="-fcommon -Wno-error" KCFLAGS="-include linux/sukisu_compat.h -fno-stack-protector -Wno-error"'
+
+          apply_stack_none() {
+            scripts/config --file out/.config \
+              -d CC_STACKPROTECTOR_STRONG \
+              -d CC_STACKPROTECTOR_REGULAR \
+              -d CC_STACKPROTECTOR_AUTO \
+              -e CC_STACKPROTECTOR_NONE 2>/dev/null || true
+            sed -i -e 's/^CONFIG_CC_STACKPROTECTOR_STRONG=.*/# CONFIG_CC_STACKPROTECTOR_STRONG is not set/' \
+                   -e 's/^CONFIG_CC_STACKPROTECTOR_REGULAR=.*/# CONFIG_CC_STACKPROTECTOR_REGULAR is not set/' \
+                   -e 's/^CONFIG_CC_STACKPROTECTOR_AUTO=.*/# CONFIG_CC_STACKPROTECTOR_AUTO is not set/' \
+                   -e 's/^# CONFIG_CC_STACKPROTECTOR_NONE is not set/CONFIG_CC_STACKPROTECTOR_NONE=y/' out/.config
+            if ! grep -q '^CONFIG_CC_STACKPROTECTOR_NONE=' out/.config; then
+              echo 'CONFIG_CC_STACKPROTECTOR_NONE=y' >> out/.config
+            fi
+          }
+
           eval make -j$(nproc) O=out $K_FLAGS "$REL_DEFCONFIG"
-          scripts/config --file out/.config \
-            -d CC_STACKPROTECTOR_STRONG \
-            -d CC_STACKPROTECTOR_REGULAR \
-            -e CC_STACKPROTECTOR_NONE 2>/dev/null || true
-          sed -i -e 's/^CONFIG_CC_STACKPROTECTOR_STRONG=.*/# CONFIG_CC_STACKPROTECTOR_STRONG is not set/' \
-                 -e 's/^CONFIG_CC_STACKPROTECTOR_REGULAR=.*/# CONFIG_CC_STACKPROTECTOR_REGULAR is not set/' \
-                 -e 's/^# CONFIG_CC_STACKPROTECTOR_NONE is not set/CONFIG_CC_STACKPROTECTOR_NONE=y/' out/.config
-          if ! grep -q '^CONFIG_CC_STACKPROTECTOR_NONE=' out/.config; then
-            echo 'CONFIG_CC_STACKPROTECTOR_NONE=y' >> out/.config
-          fi
+          apply_stack_none
           (yes "" || true) | eval make -j$(nproc) O=out $K_FLAGS olddefconfig
+          apply_stack_none
+
           set -o pipefail
           (eval make -j$(nproc) O=out $K_FLAGS Image.gz-dtb \
             || eval make -j$(nproc) O=out $K_FLAGS Image.gz \
