@@ -78,7 +78,7 @@ jobs:
           test "$ok" -eq 1
           git checkout kernel/sched/ 2>/dev/null || true
 
-      - name: 4. Prepare compat headers, fix wrapper, makefile and ipa.c
+      - name: 4. Prepare compat headers, fix wrapper, makefile, efi-entry and ipa.c
         run: |
           set -e
           cat << 'SHIM_EOF' > include/linux/pgtable.h
@@ -141,6 +141,21 @@ jobs:
           #endif /* __ASSEMBLY__ */
           #endif /* _SUKISU_COMPAT_H */
           COMPAT_EOF
+
+          python3 - << 'EFIFIX'
+          import os
+          p = 'arch/arm64/kernel/efi-entry.S'
+          if os.path.exists(p):
+              lines = open(p, 'r', encoding='utf-8', errors='ignore').read().splitlines()
+              changed = False
+              for idx, line in enumerate(lines):
+                  if 'stext_offset' in line and '.long' in line:
+                      lines[idx] = line.replace('.long', '.quad', 1)
+                      changed = True
+              if changed:
+                  open(p, 'w', encoding='utf-8').write('\n'.join(lines) + '\n')
+                  print("Patched efi-entry.S stext_offset relocation width")
+          EFIFIX
 
           python3 - << 'IPAFIX'
           import os, re
@@ -215,11 +230,15 @@ jobs:
               -d CC_STACKPROTECTOR_STRONG \
               -d CC_STACKPROTECTOR_REGULAR \
               -d CC_STACKPROTECTOR_AUTO \
+              -d MODVERSIONS \
+              -d MODULE_REL_CRCS \
               -e CC_STACKPROTECTOR_NONE \
               -e SECTION_MISMATCH_WARN_ONLY 2>/dev/null || true
             sed -i -e 's/^CONFIG_CC_STACKPROTECTOR_STRONG=.*/# CONFIG_CC_STACKPROTECTOR_STRONG is not set/' \
                    -e 's/^CONFIG_CC_STACKPROTECTOR_REGULAR=.*/# CONFIG_CC_STACKPROTECTOR_REGULAR is not set/' \
                    -e 's/^CONFIG_CC_STACKPROTECTOR_AUTO=.*/# CONFIG_CC_STACKPROTECTOR_AUTO is not set/' \
+                   -e 's/^CONFIG_MODVERSIONS=.*/# CONFIG_MODVERSIONS is not set/' \
+                   -e 's/^CONFIG_MODULE_REL_CRCS=.*/# CONFIG_MODULE_REL_CRCS is not set/' \
                    -e 's/^# CONFIG_CC_STACKPROTECTOR_NONE is not set/CONFIG_CC_STACKPROTECTOR_NONE=y/' \
                    -e 's/^# CONFIG_SECTION_MISMATCH_WARN_ONLY is not set/CONFIG_SECTION_MISMATCH_WARN_ONLY=y/' out/.config
             if ! grep -q '^CONFIG_CC_STACKPROTECTOR_NONE=' out/.config; then
