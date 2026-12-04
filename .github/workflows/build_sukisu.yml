@@ -10,7 +10,32 @@ jobs:
       - name: 1. Clone kernel source
         run: |
           set -e
-          git clone --depth=1 https://github.com/mokee/android_kernel_meizu_sm8150.git . -b mkq-mr1
+          git config --global http.version HTTP/1.1
+          git config --global http.postBuffer 524288000
+          git config --global http.lowSpeedLimit 1024
+          git config --global http.lowSpeedTime 20
+
+          # 如果你在自己账号下建了内核镜像仓库，可把下面 KERNEL_MIRROR 改成对应地址
+          KERNEL_MIRROR="https://github.com/Megatronworld/android_kernel_meizu_sm8150.git"
+          KERNEL_UPSTREAM="https://github.com/mokee/android_kernel_meizu_sm8150.git"
+          KERNEL_BRANCH="mkq-mr1"
+
+          cloned=0
+          for i in 1 2 3; do
+            rm -rf .git
+            if timeout -k 10 180 git clone --depth=1 --single-branch --branch "$KERNEL_BRANCH" "$KERNEL_MIRROR" . 2>/dev/null; then
+              cloned=1
+              break
+            fi
+            rm -rf .git
+            if timeout -k 10 180 git clone --depth=1 --single-branch --branch "$KERNEL_BRANCH" "$KERNEL_UPSTREAM" .; then
+              cloned=1
+              break
+            fi
+            echo "Kernel clone retry ($i/3)..."
+            sleep 5
+          done
+          test "$cloned" -eq 1
 
       - name: 2. Install dependencies
         run: |
@@ -21,17 +46,35 @@ jobs:
       - name: 3. Integrate SukiSU-Ultra
         run: |
           set -e
+          git config --global http.version HTTP/1.1
+          git config --global http.postBuffer 524288000
           git config --global http.lowSpeedLimit 1024
           git config --global http.lowSpeedTime 20
+
+          SUKISU_MIRROR="https://github.com/Megatronworld/SukiSU-Ultra.git"
+          SUKISU_UPSTREAM="https://github.com/SukiSU-Ultra/SukiSU-Ultra.git"
+
           ok=0
           for i in 1 2 3; do
+            rm -rf KernelSU KernelSU-Ultra
+            if timeout -k 10 120 git clone --depth=1 --single-branch --branch main "$SUKISU_MIRROR" KernelSU 2>/dev/null; then
+              [ -f KernelSU/kernel/setup.sh ] && (cd KernelSU && bash kernel/setup.sh main) || true
+              ok=1
+              break
+            fi
             rm -rf KernelSU KernelSU-Ultra
             if timeout -k 10 120 bash -c 'set -e; curl -fsSL --max-time 30 "https://raw.githubusercontent.com/SukiSU-Ultra/SukiSU-Ultra/main/kernel/setup.sh" | bash -s main'; then
               ok=1
               break
             fi
-            echo "SukiSU-Ultra setup timed out or failed ($i/3), retrying..."
-            sleep 3
+            rm -rf KernelSU KernelSU-Ultra
+            if timeout -k 10 120 git clone --depth=1 --single-branch --branch main "$SUKISU_UPSTREAM" KernelSU; then
+              [ -f KernelSU/kernel/setup.sh ] && (cd KernelSU && bash kernel/setup.sh main) || true
+              ok=1
+              break
+            fi
+            echo "SukiSU-Ultra integration retry ($i/3)..."
+            sleep 5
           done
           test "$ok" -eq 1
           git checkout kernel/sched/ 2>/dev/null || true
@@ -208,7 +251,7 @@ jobs:
       - name: 6. Pack new-boot.img with magiskboot
         run: |
           set -e
-          wget -O stock_boot.img "https://github.com/Megatronworld/meizu_16t_sukisu_kernel/releases/download/meizu-boot/boot.img"
+          wget -qO stock_boot.img "https://github.com/Megatronworld/meizu_16t_sukisu_kernel/releases/download/meizu-boot/boot.img"
           KIMG=""
           for c in out/arch/arm64/boot/Image.gz-dtb out/arch/arm64/boot/Image.gz out/arch/arm64/boot/Image; do
             if [ -f "$c" ]; then
@@ -219,7 +262,10 @@ jobs:
           test -n "$KIMG"
           echo "Using kernel image: $KIMG"
           ls -lh "$KIMG"
-          wget -qO magisk.apk https://github.com/topjohnwu/Magisk/releases/download/v28.1/Magisk-v28.1.apk
+
+          wget -qO magisk.apk "https://github.com/Megatronworld/meizu_16t_sukisu_kernel/releases/download/meizu-boot/Magisk-v28.1.apk" \
+            || wget -qO magisk.apk "https://github.com/topjohnwu/Magisk/releases/download/v28.1/Magisk-v28.1.apk"
+
           unzip -p magisk.apk lib/x86_64/libmagiskboot.so > magiskboot
           chmod +x magiskboot
           rm -rf boot_pack && mkdir -p boot_pack && cd boot_pack
