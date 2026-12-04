@@ -21,7 +21,16 @@ jobs:
       - name: 3. Integrate SukiSU-Ultra
         run: |
           set -e
-          curl -LSs "https://raw.githubusercontent.com/SukiSU-Ultra/SukiSU-Ultra/main/kernel/setup.sh" | bash -s main || true
+          git config --global http.lowSpeedLimit 1000
+          git config --global http.lowSpeedTime 30
+          for i in 1 2 3; do
+            if curl -fsSL --max-time 60 "https://raw.githubusercontent.com/SukiSU-Ultra/SukiSU-Ultra/main/kernel/setup.sh" | bash -s main; then
+              break
+            fi
+            echo "Retry SukiSU-Ultra setup ($i/3)..."
+            rm -rf KernelSU KernelSU-Ultra
+            sleep 5
+          done
           git checkout kernel/sched/ 2>/dev/null || true
 
       - name: 4. Prepare compat headers, fix wrapper, makefile and ipa.c
@@ -156,25 +165,30 @@ jobs:
           REL_DEFCONFIG="vendor/sm8150_defconfig"
           K_FLAGS='ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- LD=ld.lld HOSTCFLAGS="-fcommon -Wno-error" KCFLAGS="-include linux/sukisu_compat.h -fno-stack-protector -Wno-error"'
 
-          apply_stack_none() {
+          apply_config_tweaks() {
             scripts/config --file out/.config \
               -d CC_STACKPROTECTOR_STRONG \
               -d CC_STACKPROTECTOR_REGULAR \
               -d CC_STACKPROTECTOR_AUTO \
-              -e CC_STACKPROTECTOR_NONE 2>/dev/null || true
+              -e CC_STACKPROTECTOR_NONE \
+              -e SECTION_MISMATCH_WARN_ONLY 2>/dev/null || true
             sed -i -e 's/^CONFIG_CC_STACKPROTECTOR_STRONG=.*/# CONFIG_CC_STACKPROTECTOR_STRONG is not set/' \
                    -e 's/^CONFIG_CC_STACKPROTECTOR_REGULAR=.*/# CONFIG_CC_STACKPROTECTOR_REGULAR is not set/' \
                    -e 's/^CONFIG_CC_STACKPROTECTOR_AUTO=.*/# CONFIG_CC_STACKPROTECTOR_AUTO is not set/' \
-                   -e 's/^# CONFIG_CC_STACKPROTECTOR_NONE is not set/CONFIG_CC_STACKPROTECTOR_NONE=y/' out/.config
+                   -e 's/^# CONFIG_CC_STACKPROTECTOR_NONE is not set/CONFIG_CC_STACKPROTECTOR_NONE=y/' \
+                   -e 's/^# CONFIG_SECTION_MISMATCH_WARN_ONLY is not set/CONFIG_SECTION_MISMATCH_WARN_ONLY=y/' out/.config
             if ! grep -q '^CONFIG_CC_STACKPROTECTOR_NONE=' out/.config; then
               echo 'CONFIG_CC_STACKPROTECTOR_NONE=y' >> out/.config
+            fi
+            if ! grep -q '^CONFIG_SECTION_MISMATCH_WARN_ONLY=' out/.config; then
+              echo 'CONFIG_SECTION_MISMATCH_WARN_ONLY=y' >> out/.config
             fi
           }
 
           eval make -j$(nproc) O=out $K_FLAGS "$REL_DEFCONFIG"
-          apply_stack_none
+          apply_config_tweaks
           (yes "" || true) | eval make -j$(nproc) O=out $K_FLAGS olddefconfig
-          apply_stack_none
+          apply_config_tweaks
 
           set -o pipefail
           (eval make -j$(nproc) O=out $K_FLAGS Image.gz-dtb \
