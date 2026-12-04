@@ -161,7 +161,15 @@ jobs:
           COMPAT_EOF
 
           python3 - << 'EFIFIX'
-          import glob, re
+          import glob, os, re
+
+          efi_path = 'arch/arm64/kernel/efi-entry.S'
+          if os.path.exists(efi_path):
+              efi_lines = open(efi_path, 'r', encoding='utf-8', errors='ignore').read().splitlines()
+              print("=== efi-entry.S lines 1-100 ===")
+              for idx in range(0, min(len(efi_lines), 100)):
+                  print(f"{idx+1}: {efi_lines[idx]}")
+
           for p in glob.glob('arch/arm64/kernel/**/*.[sS]', recursive=True):
               raw = open(p, 'r', encoding='utf-8', errors='ignore').read()
               if 'stext_offset' in raw:
@@ -169,6 +177,7 @@ jobs:
                   changed = False
                   for idx, line in enumerate(lines):
                       if 'stext_offset' in line:
+                          print(f"Found {p}:{idx+1}: {line}")
                           new_line = re.sub(r'\.(long|word|short)\b', '.quad', line)
                           if new_line != line:
                               lines[idx] = new_line
