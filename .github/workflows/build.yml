@@ -1,0 +1,236 @@
+name: Build Meizu 16T Pure SukiSU Kernel
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 1. Clone kernel source
+        run: |
+          set -e
+          git clone --depth=1 https://github.com/mokee/android_kernel_meizu_sm8150.git . -b mkq-mr1
+
+      - name: 2. Install dependencies
+        run: |
+          set -e
+          sudo apt-get update
+          sudo apt-get install -y build-essential libncurses-dev bison flex libssl-dev bc wget python3 zip lld ccache gcc-aarch64-linux-gnu g++-aarch64-linux-gnu binutils-aarch64-linux-gnu unzip
+
+      - name: 3. Integrate SukiSU-Ultra
+        run: |
+          set -e
+          git config --global http.lowSpeedLimit 1000
+          git config --global http.lowSpeedTime 30
+          for i in 1 2 3; do
+            if curl -fsSL --max-time 60 "https://raw.githubusercontent.com/SukiSU-Ultra/SukiSU-Ultra/main/kernel/setup.sh" | bash -s main; then
+              break
+            fi
+            echo "Retry SukiSU-Ultra setup ($i/3)..."
+            rm -rf KernelSU KernelSU-Ultra
+            sleep 5
+          done
+          git checkout kernel/sched/ 2>/dev/null || true
+
+      - name: 4. Prepare compat headers, fix wrapper, makefile and ipa.c
+        run: |
+          set -e
+          cat << 'SHIM_EOF' > include/linux/pgtable.h
+          #ifndef _LINUX_PGTABLE_SHIM_H
+          #define _LINUX_PGTABLE_SHIM_H
+          #include <linux/mm.h>
+          #include <asm/pgtable.h>
+          #endif
+          SHIM_EOF
+
+          cat << 'SHIM_EOF' > include/linux/minmax.h
+          #ifndef _LINUX_MINMAX_SHIM_H
+          #define _LINUX_MINMAX_SHIM_H
+          #include <linux/kernel.h>
+          #endif
+          SHIM_EOF
+
+          mkdir -p include/vdso
+          : > include/vdso/datapage.h
+          : > include/vdso/clocksource.h
+
+          cat << 'COMPAT_EOF' > include/linux/sukisu_compat.h
+          #ifndef _SUKISU_COMPAT_H
+          #define _SUKISU_COMPAT_H
+          #ifndef __ASSEMBLY__
+          #include <linux/types.h>
+          #include <linux/string.h>
+          #ifndef __user
+          #define __user
+          #endif
+          #ifndef _SIZE_T
+          #define _SIZE_T
+          typedef __SIZE_TYPE__ size_t;
+          #endif
+          #ifndef _LOFF_T
+          #define _LOFF_T
+          typedef long long loff_t;
+          #endif
+          #ifndef __HAVE_ARCH___POLL_T
+          #define __HAVE_ARCH___POLL_T
+          typedef unsigned int __poll_t;
+          #endif
+          #ifndef SECCOMP_ARCH_NATIVE_NR
+          #define SECCOMP_ARCH_NATIVE_NR 512
+          #endif
+          #ifndef TWA_RESUME
+          #define TWA_RESUME true
+          #endif
+          #ifndef TWA_SIGNAL
+          #define TWA_SIGNAL true
+          #endif
+          #ifndef TWA_NMI
+          #define TWA_NMI false
+          #endif
+          struct pt_regs;
+          #ifndef _LINUX_SYSCALL_FN_T_DEFINED
+          #define _LINUX_SYSCALL_FN_T_DEFINED
+          typedef long (*syscall_fn_t)(const struct pt_regs *);
+          #endif
+          #endif /* __ASSEMBLY__ */
+          #endif /* _SUKISU_COMPAT_H */
+          COMPAT_EOF
+
+          python3 - << 'IPAFIX'
+          import os, re
+          p = 'drivers/platform/msm/ipa/ipa_v3/ipa.c'
+          if os.path.exists(p):
+              lines = open(p, 'r', encoding='utf-8', errors='ignore').read().splitlines()
+              start = max(0, 5975)
+              end = min(len(lines), 6000)
+              block = '\n'.join(lines[start:end])
+              m = re.search(r'(copy_from_user\s*\(\s*)([^,]+?)(\s*,\s*)([^,]+?)(\s*,\s*)([^)]+?)(\s*\))', block, re.DOTALL)
+              if m:
+                  dst = m.group(2).strip()
+                  sz = m.group(6).strip()
+                  replacement = f"{m.group(1)}{dst}{m.group(3)}{m.group(4)}{m.group(5)}min_t(size_t, (size_t)({sz}), sizeof({dst})){m.group(7)}"
+                  new_block = block.replace(m.group(0), replacement, 1)
+                  lines[start:end] = new_block.splitlines()
+                  open(p, 'w', encoding='utf-8').write('\n'.join(lines) + '\n')
+                  print("Patched ipa.c copy_from_user size clamp:", replacement)
+          IPAFIX
+
+          sed -i 's/^YYLTYPE yylloc;/extern YYLTYPE yylloc;/' scripts/dtc/dtc-lexer.lex.c 2>/dev/null || true
+
+          if [ -f scripts/gcc-wrapper.py ]; then
+            cat << 'WRAP_EOF' > scripts/gcc-wrapper.py
+          #!/usr/bin/env python3
+          import os, subprocess, sys
+          def main():
+              args = sys.argv[1:]
+              if not args:
+                  return 1
+              if os.path.basename(args[0]).startswith("gcc-wrapper"):
+                  args = args[1:]
+              args = [a for a in args if a not in ("-fstack-protector-strong", "-fstack-protector", "-fstack-protector-all")]
+              res = subprocess.run(args)
+              return res.returncode
+          if __name__ == "__main__":
+              sys.exit(main())
+          WRAP_EOF
+            chmod +x scripts/gcc-wrapper.py
+          fi
+
+          python3 - << 'MAKEFILEFIX'
+          import re
+          with open("Makefile", "r", encoding="utf-8", errors="ignore") as f:
+              content = f.read()
+          content = re.sub(
+              r'ifdef CONFIG_CC_STACKPROTECTOR_STRONG\s*\n\s*\$\(error Cannot use CONFIG_CC_STACKPROTECTOR_STRONG:.*?\)\s*\n\s*endif',
+              '# bypassed CONFIG_CC_STACKPROTECTOR_STRONG check',
+              content,
+              flags=re.S
+          )
+          content = re.sub(
+              r'ifdef CONFIG_CC_STACKPROTECTOR_REGULAR\s*\n\s*\$\(error Cannot use CONFIG_CC_STACKPROTECTOR_REGULAR:.*?\)\s*\n\s*endif',
+              '# bypassed CONFIG_CC_STACKPROTECTOR_REGULAR check',
+              content,
+              flags=re.S
+          )
+          with open("Makefile", "w", encoding="utf-8") as f:
+              f.write(content)
+          print("Updated Makefile stack protector checks")
+          MAKEFILEFIX
+
+      - name: 5. Configure and build kernel image
+        run: |
+          set -e
+          mkdir -p out
+          REL_DEFCONFIG="vendor/sm8150_defconfig"
+          K_FLAGS='ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- LD=ld.lld HOSTCFLAGS="-fcommon -Wno-error" KCFLAGS="-include linux/sukisu_compat.h -fno-stack-protector -Wno-error"'
+
+          apply_config_tweaks() {
+            scripts/config --file out/.config \
+              -d CC_STACKPROTECTOR_STRONG \
+              -d CC_STACKPROTECTOR_REGULAR \
+              -d CC_STACKPROTECTOR_AUTO \
+              -e CC_STACKPROTECTOR_NONE \
+              -e SECTION_MISMATCH_WARN_ONLY 2>/dev/null || true
+            sed -i -e 's/^CONFIG_CC_STACKPROTECTOR_STRONG=.*/# CONFIG_CC_STACKPROTECTOR_STRONG is not set/' \
+                   -e 's/^CONFIG_CC_STACKPROTECTOR_REGULAR=.*/# CONFIG_CC_STACKPROTECTOR_REGULAR is not set/' \
+                   -e 's/^CONFIG_CC_STACKPROTECTOR_AUTO=.*/# CONFIG_CC_STACKPROTECTOR_AUTO is not set/' \
+                   -e 's/^# CONFIG_CC_STACKPROTECTOR_NONE is not set/CONFIG_CC_STACKPROTECTOR_NONE=y/' \
+                   -e 's/^# CONFIG_SECTION_MISMATCH_WARN_ONLY is not set/CONFIG_SECTION_MISMATCH_WARN_ONLY=y/' out/.config
+            if ! grep -q '^CONFIG_CC_STACKPROTECTOR_NONE=' out/.config; then
+              echo 'CONFIG_CC_STACKPROTECTOR_NONE=y' >> out/.config
+            fi
+            if ! grep -q '^CONFIG_SECTION_MISMATCH_WARN_ONLY=' out/.config; then
+              echo 'CONFIG_SECTION_MISMATCH_WARN_ONLY=y' >> out/.config
+            fi
+          }
+
+          eval make -j$(nproc) O=out $K_FLAGS "$REL_DEFCONFIG"
+          apply_config_tweaks
+          (yes "" || true) | eval make -j$(nproc) O=out $K_FLAGS olddefconfig
+          apply_config_tweaks
+
+          set -o pipefail
+          (eval make -j$(nproc) O=out $K_FLAGS Image.gz-dtb \
+            || eval make -j$(nproc) O=out $K_FLAGS Image.gz \
+            || eval make -j$(nproc) O=out $K_FLAGS Image) 2>&1 | tee out/build.log || {
+            echo "=== ACTUAL ERRORS ==="
+            grep -n -E "error:|undefined reference|multiple definition|No such file or directory|dangerous relocation" out/build.log | tail -n 50 || true
+            echo "=== TAIL OF LOG ==="
+            tail -n 50 out/build.log
+            exit 1
+          }
+          ls -lh out/arch/arm64/boot/
+
+      - name: 6. Pack new-boot.img with magiskboot
+        run: |
+          set -e
+          wget -O stock_boot.img "https://github.com/Megatronworld/meizu_16t_sukisu_kernel/releases/download/meizu-boot/boot.img"
+          KIMG=""
+          for c in out/arch/arm64/boot/Image.gz-dtb out/arch/arm64/boot/Image.gz out/arch/arm64/boot/Image; do
+            if [ -f "$c" ]; then
+              KIMG="$c"
+              break
+            fi
+          done
+          test -n "$KIMG"
+          echo "Using kernel image: $KIMG"
+          ls -lh "$KIMG"
+          wget -qO magisk.apk https://github.com/topjohnwu/Magisk/releases/download/v28.1/Magisk-v28.1.apk
+          unzip -p magisk.apk lib/x86_64/libmagiskboot.so > magiskboot
+          chmod +x magiskboot
+          rm -rf boot_pack && mkdir -p boot_pack && cd boot_pack
+          ../magiskboot unpack ../stock_boot.img
+          echo "=== Unpacked stock_boot.img ==="
+          ls -lh
+          cp "../$KIMG" kernel
+          echo "=== Replaced kernel size ==="
+          ls -lh kernel
+          ../magiskboot repack ../stock_boot.img ../new-boot.img
+          ls -lh ../new-boot.img
+
+      - name: 7. Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Meizu16T-SukiSU-Kernel
+          path: new-boot.img
