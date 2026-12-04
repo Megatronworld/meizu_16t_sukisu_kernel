@@ -15,7 +15,6 @@ jobs:
           git config --global http.lowSpeedLimit 1024
           git config --global http.lowSpeedTime 20
 
-          # 如果你在自己账号下建了内核镜像仓库，可把下面 KERNEL_MIRROR 改成对应地址
           KERNEL_MIRROR="https://github.com/Megatronworld/android_kernel_meizu_sm8150.git"
           KERNEL_UPSTREAM="https://github.com/mokee/android_kernel_meizu_sm8150.git"
           KERNEL_BRANCH="mkq-mr1"
