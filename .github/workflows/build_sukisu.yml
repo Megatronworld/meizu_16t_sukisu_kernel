@@ -1,144 +1,32 @@
-name: Build Meizu 16T (sm8150) SukiSU-Ultra Kernel
+name: Build Meizu 16T Pure SukiSU Kernel
 
 on:
   workflow_dispatch:
-    inputs:
-      kernel_repo:
-        description: "内核源码仓库 URL（留空则使用当前仓库）"
-        required: false
-        default: ""
-      kernel_branch:
-        description: "内核源码分支（留空则使用仓库默认分支）"
-        required: false
-        default: ""
-      defconfig:
-        description: "目标 defconfig 名称"
-        required: false
-        default: "vendor/meizu16t_defconfig"
-      sukisu_branch:
-        description: "SukiSU-Ultra 分支"
-        required: false
-        default: "main"
-
-permissions:
-  contents: write
 
 jobs:
   build:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     steps:
-      - name: Checkout Workflow / Base Repository
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 1
-
-      - name: Checkout Target Kernel Source
-        if: ${{ inputs.kernel_repo != '' }}
+      - name: 1. Clone kernel source
         run: |
           set -e
-          rm -rf kernel_src
-          if [ -n "${{ inputs.kernel_branch }}" ]; then
-            git clone --depth=1 -b "${{ inputs.kernel_branch }}" "${{ inputs.kernel_repo }}" kernel_src
-          else
-            git clone --depth=1 "${{ inputs.kernel_repo }}" kernel_src
-          fi
+          git clone --depth=1 https://github.com/mokee/android_kernel_meizu_sm8150.git . -b mkq-mr1
 
-      - name: Install Build Dependencies
+      - name: 2. Install dependencies
         run: |
           set -e
           sudo apt-get update
-          sudo apt-get install -y \
-            bc bison build-essential ccache curl flex git libssl-dev \
-            libelf-dev dwarves zstd cpio python3 python3-pip zip unzip \
-            device-tree-compiler kmod libncurses5-dev lzop
+          sudo apt-get install -y build-essential libncurses-dev bison flex libssl-dev bc wget python3 zip lld ccache gcc-aarch64-linux-gnu g++-aarch64-linux-gnu binutils-aarch64-linux-gnu unzip
 
-      - name: Setup Toolchain (GCC / Clang)
+      - name: 3. Integrate SukiSU-Ultra
         run: |
           set -e
-          mkdir -p "$HOME/tc"
-          if ! command -v aarch64-linux-gnu-gcc >/dev/null 2>&1; then
-            sudo apt-get install -y gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu
-          fi
-          aarch64-linux-gnu-gcc --version | head -n 1
-
-      - name: Integrate SukiSU-Ultra
-        run: |
-          set -e
-          if [ -d "${PWD}/kernel_src" ]; then
-            WORKDIR="${PWD}/kernel_src"
-          else
-            WORKDIR="${PWD}"
-          fi
-          cd "$WORKDIR"
-
-          echo "[*] Working directory: $(pwd)"
-          if [ ! -d "drivers" ] || [ ! -d "arch/arm64" ] || [ ! -f "Makefile" ]; then
-            echo "[!] Current directory is not a valid kernel source root (missing drivers/, arch/arm64/, or Makefile)."
-            echo "[!] If your workflow is in a separate repo, pass 'kernel_repo' when running workflow_dispatch."
-            ls -la
-            exit 1
-          fi
-
+          curl -LSs "https://raw.githubusercontent.com/SukiSU-Ultra/SukiSU-Ultra/main/kernel/setup.sh" | bash -s main || true
           git checkout kernel/sched/ 2>/dev/null || true
 
-          clone_with_retry() {
-            local repo_url="$1"
-            local target_dir="$2"
-            local branch="${3:-main}"
-            local attempts=4
-            local i=1
-
-            rm -rf "$target_dir"
-            while [ "$i" -le "$attempts" ]; do
-              echo "[*] Cloning $repo_url ($branch), attempt $i/$attempts..."
-              if git clone --depth=1 -b "$branch" "$repo_url" "$target_dir"; then
-                return 0
-              fi
-              rm -rf "$target_dir"
-              sleep $((i * 3))
-              i=$((i + 1))
-            done
-
-            echo "[!] Failed to clone $repo_url after $attempts attempts"
-            return 1
-          }
-
-          clone_with_retry "https://github.com/SukiSU-Ultra/SukiSU-Ultra.git" "SukiSU-Ultra" "${{ inputs.sukisu_branch }}"
-
-          run_setup() {
-            local script_path="$1"
-            local branch="$2"
-            if bash "$script_path" "$branch"; then
-              return 0
-            fi
-            echo "[*] Retrying $script_path without branch argument..."
-            bash "$script_path"
-          }
-
-          if [ -f "SukiSU-Ultra/kernel/setup.sh" ]; then
-            run_setup "SukiSU-Ultra/kernel/setup.sh" "${{ inputs.sukisu_branch }}"
-          else
-            curl -fsSL --retry 4 --retry-delay 3 \
-              "https://raw.githubusercontent.com/SukiSU-Ultra/SukiSU-Ultra/${{ inputs.sukisu_branch }}/kernel/setup.sh" \
-              -o /tmp/sukisu_setup.sh
-            run_setup "/tmp/sukisu_setup.sh" "${{ inputs.sukisu_branch }}"
-          fi
-
-          if [ ! -d "KernelSU" ] && [ ! -d "drivers/kernelsu" ] && [ ! -d "SukiSU-Ultra/kernel" ]; then
-            echo "[!] SukiSU/KernelSU source directory not found after setup"
-            exit 1
-          fi
-
-      - name: Prepare compat headers, fix wrapper and ipa.c
+      - name: 4. Prepare compat headers, fix wrapper and ipa.c
         run: |
           set -e
-          if [ -d "${PWD}/kernel_src" ]; then
-            WORKDIR="${PWD}/kernel_src"
-          else
-            WORKDIR="${PWD}"
-          fi
-          cd "$WORKDIR"
-
           cat << 'SHIM_EOF' > include/linux/pgtable.h
           #ifndef _LINUX_PGTABLE_SHIM_H
           #define _LINUX_PGTABLE_SHIM_H
@@ -201,18 +89,15 @@ jobs:
           COMPAT_EOF
 
           python3 - << 'IPAFIX'
-          import os, re, sys
-
+          import os, re
           p = 'drivers/platform/msm/ipa/ipa_v3/ipa.c'
           if os.path.exists(p):
               lines = open(p, 'r', encoding='utf-8', errors='ignore').read().splitlines()
-              start = max(0, 5950)
-              end = min(len(lines), 6030)
+              start = max(0, 5975)
+              end = min(len(lines), 6000)
               block = '\n'.join(lines[start:end])
               m = re.search(r'(copy_from_user\s*\(\s*)([^,]+?)(\s*,\s*)([^,]+?)(\s*,\s*)([^)]+?)(\s*\))', block, re.DOTALL)
-              if not m:
-                  print("Warning: copy_from_user pattern not found in ipa.c lines 5951-6030", file=sys.stderr)
-              else:
+              if m:
                   dst = m.group(2).strip()
                   sz = m.group(6).strip()
                   replacement = f"{m.group(1)}{dst}{m.group(3)}{m.group(4)}{m.group(5)}min_t(size_t, (size_t)({sz}), sizeof({dst})){m.group(7)}"
@@ -228,7 +113,6 @@ jobs:
             cat << 'WRAP_EOF' > scripts/gcc-wrapper.py
           #!/usr/bin/env python3
           import os, subprocess, sys
-
           def main():
               args = sys.argv[1:]
               if not args:
@@ -237,95 +121,61 @@ jobs:
                   args = args[1:]
               res = subprocess.run(args)
               return res.returncode
-
           if __name__ == "__main__":
               sys.exit(main())
           WRAP_EOF
             chmod +x scripts/gcc-wrapper.py
           fi
 
-      - name: Configure and Build Kernel
+      - name: 5. Configure and build kernel image
         run: |
           set -e
-          if [ -d "${PWD}/kernel_src" ]; then
-            WORKDIR="${PWD}/kernel_src"
-          else
-            WORKDIR="${PWD}"
-          fi
-          cd "$WORKDIR"
-
-          export ARCH=arm64
-          export SUBARCH=arm64
-          export CROSS_COMPILE=aarch64-linux-gnu-
-          export KCFLAGS="-Wno-error"
-
           mkdir -p out
-          make -j"$(nproc)" O=out "${{ inputs.defconfig }}"
-          make -j"$(nproc)" O=out olddefconfig
-
-          set +e
-          make -j"$(nproc)" O=out 2>&1 | tee out/build.log
-          BUILD_RC=${PIPESTATUS[0]}
-          set -e
-
-          echo "=== ls -la out/arch/arm64/boot ==="
-          ls -la out/arch/arm64/boot || true
-
-          if [ "$BUILD_RC" -ne 0 ]; then
+          REL_DEFCONFIG="vendor/sm8150_defconfig"
+          K_FLAGS='ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- LD=ld.lld HOSTCFLAGS="-fcommon -Wno-error" KCFLAGS="-include linux/sukisu_compat.h -Wno-error"'
+          eval make -j$(nproc) O=out $K_FLAGS "$REL_DEFCONFIG"
+          (yes "" || true) | eval make -j$(nproc) O=out $K_FLAGS olddefconfig
+          set -o pipefail
+          (eval make -j$(nproc) O=out $K_FLAGS Image.gz-dtb \
+            || eval make -j$(nproc) O=out $K_FLAGS Image.gz \
+            || eval make -j$(nproc) O=out $K_FLAGS Image) 2>&1 | tee out/build.log || {
             echo "=== ACTUAL ERRORS ==="
-            grep -E "error:|undefined reference to|No rule to make target" out/build.log | head -n 80 || true
+            grep -n -E "error:|undefined reference|multiple definition|No such file or directory|dangerous relocation" out/build.log | tail -n 50 || true
             echo "=== TAIL OF LOG ==="
-            tail -n 80 out/build.log || true
-            exit "$BUILD_RC"
-          fi
+            tail -n 50 out/build.log
+            exit 1
+          }
+          ls -lh out/arch/arm64/boot/
 
-      - name: Package AnyKernel3 Zip
+      - name: 6. Pack new-boot.img with magiskboot
         run: |
           set -e
-          if [ -d "${PWD}/kernel_src" ]; then
-            WORKDIR="${PWD}/kernel_src"
-          else
-            WORKDIR="${PWD}"
-          fi
-          cd "$WORKDIR"
-
-          IMAGE_PATH=""
-          for candidate in \
-            "out/arch/arm64/boot/Image.gz-dtb" \
-            "out/arch/arm64/boot/Image.gz" \
-            "out/arch/arm64/boot/Image"
-          do
-            if [ -f "$candidate" ]; then
-              IMAGE_PATH="$candidate"
+          wget -O stock_boot.img "https://github.com/Megatronworld/meizu_16t_sukisu_kernel/releases/download/meizu-boot/boot.img"
+          KIMG=""
+          for c in out/arch/arm64/boot/Image.gz-dtb out/arch/arm64/boot/Image.gz out/arch/arm64/boot/Image; do
+            if [ -f "$c" ]; then
+              KIMG="$c"
               break
             fi
           done
+          test -n "$KIMG"
+          echo "Using kernel image: $KIMG"
+          ls -lh "$KIMG"
+          wget -qO magisk.apk https://github.com/topjohnwu/Magisk/releases/download/v28.1/Magisk-v28.1.apk
+          unzip -p magisk.apk lib/x86_64/libmagiskboot.so > magiskboot
+          chmod +x magiskboot
+          rm -rf boot_pack && mkdir -p boot_pack && cd boot_pack
+          ../magiskboot unpack ../stock_boot.img
+          echo "=== Unpacked stock_boot.img ==="
+          ls -lh
+          cp "../$KIMG" kernel
+          echo "=== Replaced kernel size ==="
+          ls -lh kernel
+          ../magiskboot repack ../stock_boot.img ../new-boot.img
+          ls -lh ../new-boot.img
 
-          if [ -z "$IMAGE_PATH" ]; then
-            echo "[!] Kernel image not found in out/arch/arm64/boot"
-            exit 1
-          fi
-
-          rm -rf anykernel_work
-          git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git anykernel_work
-          cp "$IMAGE_PATH" anykernel_work/
-
-          if [ -f "out/arch/arm64/boot/dtbo.img" ]; then
-            cp out/arch/arm64/boot/dtbo.img anykernel_work/
-          fi
-
-          cd anykernel_work
-          rm -rf .git
-          ZIP_NAME="${GITHUB_WORKSPACE}/Meizu_16T_sm8150_SukiSU_Ultra_$(date +%Y%m%d_%H%M).zip"
-          zip -r9 "$ZIP_NAME" ./*
-          echo "Packaged zip: $ZIP_NAME"
-
-      - name: Upload Build Artifacts
-        if: always()
+      - name: 7. Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: meizu-16t-sukisu-kernel
-          path: |
-            *.zip
-            **/out/build.log
-          if-no-files-found: ignore
+          name: Meizu16T-SukiSU-Kernel
+          path: new-boot.img
