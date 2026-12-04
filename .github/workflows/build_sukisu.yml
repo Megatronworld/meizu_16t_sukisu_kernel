@@ -21,16 +21,19 @@ jobs:
       - name: 3. Integrate SukiSU-Ultra
         run: |
           set -e
-          git config --global http.lowSpeedLimit 1000
-          git config --global http.lowSpeedTime 30
+          git config --global http.lowSpeedLimit 1024
+          git config --global http.lowSpeedTime 20
+          ok=0
           for i in 1 2 3; do
-            if curl -fsSL --max-time 60 "https://raw.githubusercontent.com/SukiSU-Ultra/SukiSU-Ultra/main/kernel/setup.sh" | bash -s main; then
+            rm -rf KernelSU KernelSU-Ultra
+            if timeout -k 10 120 bash -c 'set -e; curl -fsSL --max-time 30 "https://raw.githubusercontent.com/SukiSU-Ultra/SukiSU-Ultra/main/kernel/setup.sh" | bash -s main'; then
+              ok=1
               break
             fi
-            echo "Retry SukiSU-Ultra setup ($i/3)..."
-            rm -rf KernelSU KernelSU-Ultra
-            sleep 5
+            echo "SukiSU-Ultra setup timed out or failed ($i/3), retrying..."
+            sleep 3
           done
+          test "$ok" -eq 1
           git checkout kernel/sched/ 2>/dev/null || true
 
       - name: 4. Prepare compat headers, fix wrapper, makefile and ipa.c
