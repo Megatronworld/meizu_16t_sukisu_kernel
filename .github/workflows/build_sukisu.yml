@@ -134,6 +134,16 @@ jobs:
           REL_DEFCONFIG="vendor/sm8150_defconfig"
           K_FLAGS='ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- LD=ld.lld HOSTCFLAGS="-fcommon -Wno-error" KCFLAGS="-include linux/sukisu_compat.h -Wno-error"'
           eval make -j$(nproc) O=out $K_FLAGS "$REL_DEFCONFIG"
+          scripts/config --file out/.config \
+            -d CC_STACKPROTECTOR_STRONG \
+            -d CC_STACKPROTECTOR_REGULAR \
+            -e CC_STACKPROTECTOR_NONE 2>/dev/null || true
+          sed -i -e 's/^CONFIG_CC_STACKPROTECTOR_STRONG=.*/# CONFIG_CC_STACKPROTECTOR_STRONG is not set/' \
+                 -e 's/^CONFIG_CC_STACKPROTECTOR_REGULAR=.*/# CONFIG_CC_STACKPROTECTOR_REGULAR is not set/' \
+                 -e 's/^# CONFIG_CC_STACKPROTECTOR_NONE is not set/CONFIG_CC_STACKPROTECTOR_NONE=y/' out/.config
+          if ! grep -q '^CONFIG_CC_STACKPROTECTOR_NONE=' out/.config; then
+            echo 'CONFIG_CC_STACKPROTECTOR_NONE=y' >> out/.config
+          fi
           (yes "" || true) | eval make -j$(nproc) O=out $K_FLAGS olddefconfig
           set -o pipefail
           (eval make -j$(nproc) O=out $K_FLAGS Image.gz-dtb \
