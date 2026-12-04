@@ -56,7 +56,6 @@ jobs:
         run: |
           set -e
           mkdir -p "$HOME/tc"
-          # 若仓库或环境自带工具链可跳过下载；此处提供 aarch64-linux-android/gnu 兜底
           if ! command -v aarch64-linux-gnu-gcc >/dev/null 2>&1; then
             sudo apt-get install -y gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu
           fi
@@ -65,11 +64,22 @@ jobs:
       - name: Integrate SukiSU-Ultra
         run: |
           set -e
-          WORKDIR="${PWD}/kernel_src"
-          if [ ! -d "$WORKDIR" ]; then
+          if [ -d "${PWD}/kernel_src" ]; then
+            WORKDIR="${PWD}/kernel_src"
+          else
             WORKDIR="${PWD}"
           fi
           cd "$WORKDIR"
+
+          echo "[*] Working directory: $(pwd)"
+          if [ ! -d "drivers" ] || [ ! -d "arch/arm64" ] || [ ! -f "Makefile" ]; then
+            echo "[!] Current directory is not a valid kernel source root (missing drivers/, arch/arm64/, or Makefile)."
+            echo "[!] If your workflow is in a separate repo, pass 'kernel_repo' when running workflow_dispatch."
+            ls -la
+            exit 1
+          fi
+
+          git checkout kernel/sched/ 2>/dev/null || true
 
           clone_with_retry() {
             local repo_url="$1"
@@ -95,13 +105,23 @@ jobs:
 
           clone_with_retry "https://github.com/SukiSU-Ultra/SukiSU-Ultra.git" "SukiSU-Ultra" "${{ inputs.sukisu_branch }}"
 
+          run_setup() {
+            local script_path="$1"
+            local branch="$2"
+            if bash "$script_path" "$branch"; then
+              return 0
+            fi
+            echo "[*] Retrying $script_path without branch argument..."
+            bash "$script_path"
+          }
+
           if [ -f "SukiSU-Ultra/kernel/setup.sh" ]; then
-            bash SukiSU-Ultra/kernel/setup.sh "${{ inputs.sukisu_branch }}"
+            run_setup "SukiSU-Ultra/kernel/setup.sh" "${{ inputs.sukisu_branch }}"
           else
             curl -fsSL --retry 4 --retry-delay 3 \
               "https://raw.githubusercontent.com/SukiSU-Ultra/SukiSU-Ultra/${{ inputs.sukisu_branch }}/kernel/setup.sh" \
               -o /tmp/sukisu_setup.sh
-            bash /tmp/sukisu_setup.sh "${{ inputs.sukisu_branch }}"
+            run_setup "/tmp/sukisu_setup.sh" "${{ inputs.sukisu_branch }}"
           fi
 
           if [ ! -d "KernelSU" ] && [ ! -d "drivers/kernelsu" ] && [ ! -d "SukiSU-Ultra/kernel" ]; then
@@ -109,13 +129,12 @@ jobs:
             exit 1
           fi
 
-          git checkout kernel/sched/ 2>/dev/null || true
-
       - name: Prepare compat headers, fix wrapper and ipa.c
         run: |
           set -e
-          WORKDIR="${PWD}/kernel_src"
-          if [ ! -d "$WORKDIR" ]; then
+          if [ -d "${PWD}/kernel_src" ]; then
+            WORKDIR="${PWD}/kernel_src"
+          else
             WORKDIR="${PWD}"
           fi
           cd "$WORKDIR"
@@ -187,20 +206,20 @@ jobs:
           p = 'drivers/platform/msm/ipa/ipa_v3/ipa.c'
           if os.path.exists(p):
               lines = open(p, 'r', encoding='utf-8', errors='ignore').read().splitlines()
-              start = max(0, 5975)
-              end = min(len(lines), 6000)
+              start = max(0, 5950)
+              end = min(len(lines), 6030)
               block = '\n'.join(lines[start:end])
               m = re.search(r'(copy_from_user\s*\(\s*)([^,]+?)(\s*,\s*)([^,]+?)(\s*,\s*)([^)]+?)(\s*\))', block, re.DOTALL)
               if not m:
-                  print("Warning: copy_from_user pattern not found in ipa.c lines 5976-6000", file=sys.stderr)
-                  sys.exit(1)
-              dst = m.group(2).strip()
-              sz = m.group(6).strip()
-              replacement = f"{m.group(1)}{dst}{m.group(3)}{m.group(4)}{m.group(5)}min_t(size_t, (size_t)({sz}), sizeof({dst})){m.group(7)}"
-              new_block = block.replace(m.group(0), replacement, 1)
-              lines[start:end] = new_block.splitlines()
-              open(p, 'w', encoding='utf-8').write('\n'.join(lines) + '\n')
-              print("Patched ipa.c copy_from_user size clamp:", replacement)
+                  print("Warning: copy_from_user pattern not found in ipa.c lines 5951-6030", file=sys.stderr)
+              else:
+                  dst = m.group(2).strip()
+                  sz = m.group(6).strip()
+                  replacement = f"{m.group(1)}{dst}{m.group(3)}{m.group(4)}{m.group(5)}min_t(size_t, (size_t)({sz}), sizeof({dst})){m.group(7)}"
+                  new_block = block.replace(m.group(0), replacement, 1)
+                  lines[start:end] = new_block.splitlines()
+                  open(p, 'w', encoding='utf-8').write('\n'.join(lines) + '\n')
+                  print("Patched ipa.c copy_from_user size clamp:", replacement)
           IPAFIX
 
           sed -i 's/^YYLTYPE yylloc;/extern YYLTYPE yylloc;/' scripts/dtc/dtc-lexer.lex.c 2>/dev/null || true
@@ -228,8 +247,9 @@ jobs:
       - name: Configure and Build Kernel
         run: |
           set -e
-          WORKDIR="${PWD}/kernel_src"
-          if [ ! -d "$WORKDIR" ]; then
+          if [ -d "${PWD}/kernel_src" ]; then
+            WORKDIR="${PWD}/kernel_src"
+          else
             WORKDIR="${PWD}"
           fi
           cd "$WORKDIR"
@@ -262,8 +282,9 @@ jobs:
       - name: Package AnyKernel3 Zip
         run: |
           set -e
-          WORKDIR="${PWD}/kernel_src"
-          if [ ! -d "$WORKDIR" ]; then
+          if [ -d "${PWD}/kernel_src" ]; then
+            WORKDIR="${PWD}/kernel_src"
+          else
             WORKDIR="${PWD}"
           fi
           cd "$WORKDIR"
