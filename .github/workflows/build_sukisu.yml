@@ -116,6 +116,7 @@ jobs:
           #ifndef __ASSEMBLY__
           #include <linux/types.h>
           #include <linux/string.h>
+          #include <linux/kernel.h>
           #ifndef MODULE_IMPORT_NS
           #define MODULE_IMPORT_NS(ns)
           #endif
@@ -206,17 +207,78 @@ jobs:
           EFIFIX
           python3 - << 'IPAFIX'
           import os, re
+
           p = 'drivers/platform/msm/ipa/ipa_v3/ipa.c'
           if os.path.exists(p):
+              # Restore clean ipa.c from git before applying balanced-parenthesis patch
+              os.system(f"git checkout -- {p} 2>/dev/null || true")
               raw = open(p, 'r', encoding='utf-8', errors='ignore').read()
-              def repl(m):
-                  dst = m.group(2).strip()
-                  sz = m.group(6).strip()
-                  return f"{m.group(1)}{dst}{m.group(3)}{m.group(4)}{m.group(5)}min_t(size_t, (size_t)({sz}), sizeof({dst})){m.group(7)}"
-              patched, count = re.subn(r'(copy_from_user\s*\(\s*)([^,]+?)(\s*,\s*)([^,]+?)(\s*,\s*)([^)]+?)(\s*\))', repl, raw)
-              if count:
-                  open(p, 'w', encoding='utf-8').write(patched)
-                  print(f"Patched ipa.c copy_from_user count={count}")
+
+              def split_top_args(s):
+                  args = []
+                  depth = 0
+                  start = 0
+                  for idx, ch in enumerate(s):
+                      if ch == '(':
+                          depth += 1
+                      elif ch == ')':
+                          depth -= 1
+                      elif ch == ',' and depth == 0:
+                          args.append(s[start:idx])
+                          start = idx + 1
+                  args.append(s[start:])
+                  return args
+
+              out = []
+              i = 0
+              n = len(raw)
+              count = 0
+              token = "copy_from_user"
+              while i < n:
+                  pos = raw.find(token, i)
+                  if pos == -1:
+                      out.append(raw[i:])
+                      break
+                  before_ok = (pos == 0 or not (raw[pos - 1].isalnum() or raw[pos - 1] == '_'))
+                  j = pos + len(token)
+                  while j < n and raw[j].isspace():
+                      j += 1
+                  if not before_ok or j >= n or raw[j] != '(':
+                      out.append(raw[i:pos + len(token)])
+                      i = pos + len(token)
+                      continue
+                  depth = 0
+                  k = j
+                  while k < n:
+                      if raw[k] == '(':
+                          depth += 1
+                      elif raw[k] == ')':
+                          depth -= 1
+                          if depth == 0:
+                              break
+                      k += 1
+                  if depth != 0:
+                      out.append(raw[i:j + 1])
+                      i = j + 1
+                      continue
+                  inner = raw[j + 1:k]
+                  parts = split_top_args(inner)
+                  if len(parts) == 3:
+                      dst = parts[0].strip()
+                      src = parts[1].strip()
+                      sz = parts[2].strip()
+                      clamped = f"((size_t)({sz}) > sizeof({dst}) ? sizeof({dst}) : (size_t)({sz}))"
+                      out.append(raw[i:j + 1] + f"{dst}, {src}, {clamped})")
+                      count += 1
+                  else:
+                      out.append(raw[i:k + 1])
+                  i = k + 1
+
+              patched = "".join(out)
+              if "#include <linux/kernel.h>" not in patched:
+                  patched = "#include <linux/kernel.h>\n" + patched
+              open(p, 'w', encoding='utf-8').write(patched)
+              print(f"Patched ipa.c copy_from_user balanced count={count}")
           IPAFIX
           sed -i 's/^YYLTYPE yylloc;/extern YYLTYPE yylloc;/' scripts/dtc/dtc-lexer.lex.c 2>/dev/null || true
           if [ -f scripts/gcc-wrapper.py ]; then
