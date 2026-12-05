@@ -1,4 +1,4 @@
-name: Build Meizu 16T Pure SukiSU Kernel
+name: Build Meizu 16T Pure SukiSU Kernel (AnyKernel3 Only)
 
 on:
   workflow_dispatch:
@@ -15,15 +15,20 @@ jobs:
           git config --global --unset http.lowSpeedTime 2>/dev/null || true
           git config --global http.version HTTP/1.1
           git config --global http.postBuffer 1073741824
+
           KERNEL_MIRROR="https://github.com/Megatronworld/android_kernel_meizu_sm8150.git"
           KERNEL_UPSTREAM="https://github.com/mokee/android_kernel_meizu_sm8150.git"
           KERNEL_BRANCH="mkq-mr1"
+
           try_fetch_repo() {
             local url="$1"
+            # 清理工作区，避免残留文件导致 clone/checkout 失败
+            find . -mindepth 1 -maxdepth 1 ! -name '.git' -exec rm -rf {} +
             rm -rf .git
             if timeout -k 15 300 git clone --depth=1 --single-branch --branch "$KERNEL_BRANCH" "$url" . >/dev/null 2>&1; then
               return 0
             fi
+            find . -mindepth 1 -maxdepth 1 ! -name '.git' -exec rm -rf {} +
             rm -rf .git
             git init -q
             git remote add origin "$url"
@@ -32,6 +37,7 @@ jobs:
             fi
             return 1
           }
+
           cloned=0
           for i in 1 2 3; do
             if git ls-remote --heads "$KERNEL_MIRROR" "$KERNEL_BRANCH" >/dev/null 2>&1 && try_fetch_repo "$KERNEL_MIRROR"; then
@@ -45,7 +51,6 @@ jobs:
               break
             fi
             echo "Kernel clone retry ($i/3)..."
-            rm -rf .git
             sleep 5
           done
           test "$cloned" -eq 1
@@ -54,9 +59,9 @@ jobs:
         run: |
           set -e
           sudo apt-get update
-          sudo apt-get install -y build-essential libncurses-dev bison flex libssl-dev bc wget python3 zip lld ccache gcc-aarch64-linux-gnu g++-aarch64-linux-gnu binutils-aarch64-linux-gnu unzip
+          sudo apt-get install -y build-essential libncurses-dev bison flex libssl-dev bc wget python3 zip lld gcc-aarch64-linux-gnu g++-aarch64-linux-gnu binutils-aarch64-linux-gnu unzip
 
-      - name: 3. Integrate SukiSU-Ultra
+      - name: 3. Integrate SukiSU-Ultra (Kprobe mode)
         run: |
           set -e
           export GIT_TERMINAL_PROMPT=0
@@ -64,24 +69,25 @@ jobs:
           git config --global --unset http.lowSpeedTime 2>/dev/null || true
           git config --global http.version HTTP/1.1
           git config --global http.postBuffer 524288000
+
           SUKISU_MIRROR="https://github.com/Megatronworld/SukiSU-Ultra.git"
           SUKISU_UPSTREAM="https://github.com/SukiSU-Ultra/SukiSU-Ultra.git"
           ok=0
           for i in 1 2 3; do
-            rm -rf KernelSU KernelSU-Ultra
+            rm -rf KernelSU
             if git ls-remote --heads "$SUKISU_MIRROR" main >/dev/null 2>&1 && timeout -k 10 180 git clone --depth=1 --single-branch --branch main "$SUKISU_MIRROR" KernelSU >/dev/null 2>&1; then
-              [ -f KernelSU/kernel/setup.sh ] && (cd KernelSU && bash kernel/setup.sh main) || true
+              cd KernelSU && bash kernel/setup.sh main && cd ..
               ok=1
               break
             fi
-            rm -rf KernelSU KernelSU-Ultra
+            rm -rf KernelSU
             if timeout -k 10 180 bash -c 'set -e; curl -fsSL --max-time 60 "https://raw.githubusercontent.com/SukiSU-Ultra/SukiSU-Ultra/main/kernel/setup.sh" | bash -s main'; then
               ok=1
               break
             fi
-            rm -rf KernelSU KernelSU-Ultra
+            rm -rf KernelSU
             if timeout -k 10 180 git clone --depth=1 --single-branch --branch main "$SUKISU_UPSTREAM" KernelSU; then
-              [ -f KernelSU/kernel/setup.sh ] && (cd KernelSU && bash kernel/setup.sh main) || true
+              cd KernelSU && bash kernel/setup.sh main && cd ..
               ok=1
               break
             fi
@@ -89,243 +95,48 @@ jobs:
             sleep 5
           done
           test "$ok" -eq 1
-          git checkout kernel/sched/ 2>/dev/null || true
+          # 不再回滚 kernel/sched/，保留 SukiSU 的运行时 hook 修改
 
-      - name: 4. Prepare compat headers, fix wrapper, makefile, efi-entry, ipa.c and kernelsu 4.14 compat
+      - name: 4. Minimal compatibility fixes (Header shims & strncpy)
         run: |
           set -e
-          cat << 'SHIM_EOF' > include/linux/pgtable.h
+          # 仅在文件不存在时创建 shim，避免覆盖已有头文件
+          [ -f include/linux/pgtable.h ] || cat << 'EOF' > include/linux/pgtable.h
           #ifndef _LINUX_PGTABLE_SHIM_H
           #define _LINUX_PGTABLE_SHIM_H
           #include <linux/mm.h>
           #include <asm/pgtable.h>
           #endif
-          SHIM_EOF
-          cat << 'SHIM_EOF' > include/linux/minmax.h
+          EOF
+          [ -f include/linux/minmax.h ] || cat << 'EOF' > include/linux/minmax.h
           #ifndef _LINUX_MINMAX_SHIM_H
           #define _LINUX_MINMAX_SHIM_H
           #include <linux/kernel.h>
           #endif
-          SHIM_EOF
+          EOF
           mkdir -p include/vdso
-          : > include/vdso/datapage.h
-          : > include/vdso/clocksource.h
-          cat << 'COMPAT_EOF' > include/linux/sukisu_compat.h
-          #ifndef _SUKISU_COMPAT_H
-          #define _SUKISU_COMPAT_H
-          #ifndef __ASSEMBLY__
-          #include <linux/types.h>
-          #include <linux/string.h>
-          #include <linux/kernel.h>
-          #ifndef MODULE_IMPORT_NS
-          #define MODULE_IMPORT_NS(ns)
-          #endif
-          #ifndef __user
-          #define __user
-          #endif
-          #ifndef _SIZE_T
-          #define _SIZE_T
-          typedef __SIZE_TYPE__ size_t;
-          #endif
-          #ifndef _LOFF_T
-          #define _LOFF_T
-          typedef long long loff_t;
-          #endif
-          #ifndef __HAVE_ARCH___POLL_T
-          #define __HAVE_ARCH___POLL_T
-          typedef unsigned int __poll_t;
-          #endif
-          #ifndef SECCOMP_ARCH_NATIVE_NR
-          #define SECCOMP_ARCH_NATIVE_NR 512
-          #endif
-          #ifndef TWA_RESUME
-          #define TWA_RESUME true
-          #endif
-          #ifndef TWA_SIGNAL
-          #define TWA_SIGNAL true
-          #endif
-          #ifndef TWA_NMI
-          #define TWA_NMI false
-          #endif
-          struct pt_regs;
-          #ifndef _LINUX_SYSCALL_FN_T_DEFINED
-          #define _LINUX_SYSCALL_FN_T_DEFINED
-          typedef long (*syscall_fn_t)(const struct pt_regs *);
-          #endif
-          #endif /* __ASSEMBLY__ */
-          #endif /* _SUKISU_COMPAT_H */
-          COMPAT_EOF
-          python3 - << 'KSU414FIX'
-          import os, re, glob
+          [ -f include/vdso/datapage.h ] || : > include/vdso/datapage.h
+          [ -f include/vdso/clocksource.h ] || : > include/vdso/clocksource.h
 
+          # 替换 4.14 不存在的 strncpy_from_user_nofault（仅做必要替换）
+          python3 - << 'KSU414FIX'
+          import glob
           for p in glob.glob('drivers/kernelsu/**/*.[ch]', recursive=True):
               raw = open(p, 'r', encoding='utf-8', errors='ignore').read()
               if 'strncpy_from_user_nofault' in raw:
-                  patched = raw.replace('strncpy_from_user_nofault', 'strncpy_from_user')
-                  open(p, 'w', encoding='utf-8').write(patched)
+                  open(p, 'w', encoding='utf-8').write(raw.replace('strncpy_from_user_nofault', 'strncpy_from_user'))
                   print(f"Replaced strncpy_from_user_nofault in {p}")
-
-          lsm_path = 'drivers/kernelsu/hook/lsm_hook.c'
-          if os.path.exists(lsm_path):
-              raw = open(lsm_path, 'r', encoding='utf-8', errors='ignore').read()
-              patched = raw
-              patched = re.sub(r'\bstruct\s+hlist_head\b', 'struct list_head', patched)
-              patched = re.sub(r'\bstruct\s+hlist_node\b', 'struct list_head', patched)
-              patched = re.sub(r'\bhlist_for_each_entry_safe\b', 'list_for_each_entry_safe', patched)
-              patched = re.sub(r'\bhlist_for_each_entry\b', 'list_for_each_entry', patched)
-              patched = re.sub(r'\bhlist_add_head\b', 'list_add', patched)
-              patched = re.sub(r'\bhlist_del_init\b', 'list_del_init', patched)
-              patched = re.sub(r'\bhlist_del\b', 'list_del', patched)
-              patched = re.sub(r'\bhlist_empty\b', 'list_empty', patched)
-              patched = re.sub(r'->pprev\b', '->prev', patched)
-              patched = re.sub(r'\.pprev\b', '.prev', patched)
-              patched = re.sub(r'->first\b', '->next', patched)
-              patched = re.sub(r'\.first\b', '.next', patched)
-              patched = re.sub(
-                  r'(\b[\w\.\->]+\.prev)\s*=\s*&([\w\.\->]+)->next\s*;',
-                  r'\1 = (struct list_head *)(\2);',
-                  patched
-              )
-              patched = re.sub(
-                  r'(\b[\w\.\->]+\.prev)\s*=\s*&([\w\.\->]+)\.next\s*;',
-                  r'\1 = (struct list_head *)(&(\2));',
-                  patched
-              )
-              if patched != raw:
-                  open(lsm_path, 'w', encoding='utf-8').write(patched)
-                  print("Patched lsm_hook.c hlist/list_head compatibility for 4.14")
           KSU414FIX
-          python3 - << 'EFIFIX'
-          import os, re
-          p = 'arch/arm64/kernel/efi-entry.S'
-          if os.path.exists(p):
-              raw = open(p, 'r', encoding='utf-8', errors='ignore').read()
-              patched = re.sub(r'\bldr\s+w(\d+)\s*,\s*=stext_offset\b', r'ldr\tx\1, =stext_offset', raw)
-              if patched != raw:
-                  open(p, 'w', encoding='utf-8').write(patched)
-                  print("Patched efi-entry.S ldr wN, =stext_offset to 64-bit xN")
-          EFIFIX
-          python3 - << 'IPAFIX'
-          import os, re
-
-          p = 'drivers/platform/msm/ipa/ipa_v3/ipa.c'
-          if os.path.exists(p):
-              # Restore clean ipa.c from git before applying balanced-parenthesis patch
-              os.system(f"git checkout -- {p} 2>/dev/null || true")
-              raw = open(p, 'r', encoding='utf-8', errors='ignore').read()
-
-              def split_top_args(s):
-                  args = []
-                  depth = 0
-                  start = 0
-                  for idx, ch in enumerate(s):
-                      if ch == '(':
-                          depth += 1
-                      elif ch == ')':
-                          depth -= 1
-                      elif ch == ',' and depth == 0:
-                          args.append(s[start:idx])
-                          start = idx + 1
-                  args.append(s[start:])
-                  return args
-
-              out = []
-              i = 0
-              n = len(raw)
-              count = 0
-              token = "copy_from_user"
-              while i < n:
-                  pos = raw.find(token, i)
-                  if pos == -1:
-                      out.append(raw[i:])
-                      break
-                  before_ok = (pos == 0 or not (raw[pos - 1].isalnum() or raw[pos - 1] == '_'))
-                  j = pos + len(token)
-                  while j < n and raw[j].isspace():
-                      j += 1
-                  if not before_ok or j >= n or raw[j] != '(':
-                      out.append(raw[i:pos + len(token)])
-                      i = pos + len(token)
-                      continue
-                  depth = 0
-                  k = j
-                  while k < n:
-                      if raw[k] == '(':
-                          depth += 1
-                      elif raw[k] == ')':
-                          depth -= 1
-                          if depth == 0:
-                              break
-                      k += 1
-                  if depth != 0:
-                      out.append(raw[i:j + 1])
-                      i = j + 1
-                      continue
-                  inner = raw[j + 1:k]
-                  parts = split_top_args(inner)
-                  if len(parts) == 3:
-                      dst = parts[0].strip()
-                      src = parts[1].strip()
-                      sz = parts[2].strip()
-                      clamped = f"((size_t)({sz}) > sizeof({dst}) ? sizeof({dst}) : (size_t)({sz}))"
-                      out.append(raw[i:j + 1] + f"{dst}, {src}, {clamped})")
-                      count += 1
-                  else:
-                      out.append(raw[i:k + 1])
-                  i = k + 1
-
-              patched = "".join(out)
-              if "#include <linux/kernel.h>" not in patched:
-                  patched = "#include <linux/kernel.h>\n" + patched
-              open(p, 'w', encoding='utf-8').write(patched)
-              print(f"Patched ipa.c copy_from_user balanced count={count}")
-          IPAFIX
-          sed -i 's/^YYLTYPE yylloc;/extern YYLTYPE yylloc;/' scripts/dtc/dtc-lexer.lex.c 2>/dev/null || true
-          if [ -f scripts/gcc-wrapper.py ]; then
-            cat << 'WRAP_EOF' > scripts/gcc-wrapper.py
-          #!/usr/bin/env python3
-          import os, subprocess, sys
-          def main():
-              args = sys.argv[1:]
-              if not args:
-                  return 1
-              if os.path.basename(args[0]).startswith("gcc-wrapper"):
-                  args = args[1:]
-              args = [a for a in args if a not in ("-fstack-protector-strong", "-fstack-protector", "-fstack-protector-all")]
-              res = subprocess.run(args)
-              return res.returncode
-          if __name__ == "__main__":
-              sys.exit(main())
-          WRAP_EOF
-            chmod +x scripts/gcc-wrapper.py
-          fi
-          python3 - << 'MAKEFILEFIX'
-          import re
-          with open("Makefile", "r", encoding="utf-8", errors="ignore") as f:
-              content = f.read()
-          content = re.sub(
-              r'ifdef CONFIG_CC_STACKPROTECTOR_STRONG\s*\n\s*\$\(error Cannot use CONFIG_CC_STACKPROTECTOR_STRONG:.*?\)\s*\n\s*endif',
-              '# bypassed CONFIG_CC_STACKPROTECTOR_STRONG check',
-              content,
-              flags=re.S
-          )
-          content = re.sub(
-              r'ifdef CONFIG_CC_STACKPROTECTOR_REGULAR\s*\n\s*\$\(error Cannot use CONFIG_CC_STACKPROTECTOR_REGULAR:.*?\)\s*\n\s*endif',
-              '# bypassed CONFIG_CC_STACKPROTECTOR_REGULAR check',
-              content,
-              flags=re.S
-          )
-          with open("Makefile", "w", encoding="utf-8") as f:
-              f.write(content)
-          print("Updated Makefile stack protector checks")
-          MAKEFILEFIX
+          # 不再进行 hlist 到 list_head 的全局正则替换（保留原生 hlist 或由 SukiSU 自身兼容）
 
       - name: 5. Configure and build kernel image
         run: |
           set -e
           mkdir -p out
           REL_DEFCONFIG="vendor/sm8150_defconfig"
-          K_FLAGS='ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- LD=ld.lld HOSTCFLAGS="-fcommon -Wno-error" KCFLAGS="-include linux/sukisu_compat.h -fno-stack-protector -Wno-error"'
+          # 使用 GCC 工具链，避免 LLD 在 4.14 上的潜在重定位问题
+          K_FLAGS='ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCFLAGS="-fcommon -Wno-error" KCFLAGS="-fno-stack-protector -Wno-error"'
+
           apply_config_tweaks() {
             scripts/config --file out/.config \
               -d CC_STACKPROTECTOR_STRONG \
@@ -333,124 +144,75 @@ jobs:
               -d CC_STACKPROTECTOR_AUTO \
               -d MODVERSIONS \
               -d MODULE_REL_CRCS \
-              -d EFI \
-              -d EFI_STUB \
               -e CC_STACKPROTECTOR_NONE \
               -e SECTION_MISMATCH_WARN_ONLY \
               -e KSU \
               -e KPROBES \
-              -e KSU_KPM \
-              -e KPM 2>/dev/null || true
-            sed -i -e 's/^CONFIG_CC_STACKPROTECTOR_STRONG=.*/# CONFIG_CC_STACKPROTECTOR_STRONG is not set/' \
-                   -e 's/^CONFIG_CC_STACKPROTECTOR_REGULAR=.*/# CONFIG_CC_STACKPROTECTOR_REGULAR is not set/' \
-                   -e 's/^CONFIG_CC_STACKPROTECTOR_AUTO=.*/# CONFIG_CC_STACKPROTECTOR_AUTO is not set/' \
-                   -e 's/^CONFIG_MODVERSIONS=.*/# CONFIG_MODVERSIONS is not set/' \
-                   -e 's/^CONFIG_MODULE_REL_CRCS=.*/# CONFIG_MODULE_REL_CRCS is not set/' \
-                   -e 's/^CONFIG_EFI=.*/# CONFIG_EFI is not set/' \
-                   -e 's/^CONFIG_EFI_STUB=.*/# CONFIG_EFI_STUB is not set/' \
-                   -e 's/^# CONFIG_CC_STACKPROTECTOR_NONE is not set/CONFIG_CC_STACKPROTECTOR_NONE=y/' \
-                   -e 's/^# CONFIG_SECTION_MISMATCH_WARN_ONLY is not set/CONFIG_SECTION_MISMATCH_WARN_ONLY=y/' \
-                   -e 's/^# CONFIG_KSU is not set/CONFIG_KSU=y/' \
-                   -e 's/^# CONFIG_KPROBES is not set/CONFIG_KPROBES=y/' \
-                   -e 's/^# CONFIG_KSU_KPM is not set/CONFIG_KSU_KPM=y/' \
-                   -e 's/^# CONFIG_KPM is not set/CONFIG_KPM=y/' out/.config
-            for sym in CONFIG_CC_STACKPROTECTOR_NONE CONFIG_SECTION_MISMATCH_WARN_ONLY CONFIG_KSU CONFIG_KPROBES CONFIG_KSU_KPM CONFIG_KPM; do
+              -e BUILD_ARM64_APPENDED_DTB_IMAGE 2>/dev/null || true
+
+            # 直接追加确保关键配置开启
+            for sym in CONFIG_CC_STACKPROTECTOR_NONE CONFIG_SECTION_MISMATCH_WARN_ONLY CONFIG_KSU CONFIG_KPROBES CONFIG_BUILD_ARM64_APPENDED_DTB_IMAGE; do
               if ! grep -q "^${sym}=" out/.config; then
                 echo "${sym}=y" >> out/.config
               fi
             done
           }
+
           eval make -j$(nproc) O=out $K_FLAGS "$REL_DEFCONFIG"
           apply_config_tweaks
           (yes "" || true) | eval make -j$(nproc) O=out $K_FLAGS olddefconfig
           apply_config_tweaks
+
+          # 强制构建 Image.gz-dtb，不再回退到无 DTB 的 Image
           set -o pipefail
-          (eval make -j$(nproc) O=out $K_FLAGS Image.gz-dtb \
-            || eval make -j$(nproc) O=out $K_FLAGS Image.gz \
-            || eval make -j$(nproc) O=out $K_FLAGS Image) 2>&1 | tee out/build.log || {
-            echo "=== ACTUAL ERRORS ==="
-            grep -n -E "error:|undefined reference|multiple definition|No such file or directory|dangerous relocation" out/build.log | tail -n 50 || true
-            echo "=== TAIL OF LOG ==="
-            tail -n 50 out/build.log
+          eval make -j$(nproc) O=out $K_FLAGS Image.gz-dtb 2>&1 | tee out/build.log || {
+            echo "=== BUILD FAILED ==="
+            grep -n -E "error:|undefined reference|No rule to make target" out/build.log | tail -n 50 || true
             exit 1
           }
-          ls -lh out/arch/arm64/boot/
 
-      - name: 6. Pack new-boot.img and AnyKernel3 flashable zip
+          echo "=== DTB / IMAGE DIAGNOSTICS ==="
+          ls -lh out/arch/arm64/boot/
+          xxd -s 0x38 -l 4 out/arch/arm64/boot/Image.gz-dtb 2>/dev/null || echo "NO Image.gz-dtb"
+          grep -E "CONFIG_BUILD_ARM64_APPENDED_DTB_IMAGE|CONFIG_KSU|CONFIG_KPROBES" out/.config
+
+      - name: 6. Pack AnyKernel3 flashable zip
         run: |
           set -e
           ROOT_DIR="$(pwd)"
-          wget -qO stock_boot.img "https://github.com/Megatronworld/meizu_16t_sukisu_kernel/releases/download/meizu-boot/boot.img"
-          wget -qO magisk.apk "https://github.com/Megatronworld/meizu_16t_sukisu_kernel/releases/download/meizu-boot/Magisk-v28.1.apk" \
-            || wget -qO magisk.apk "https://github.com/topjohnwu/Magisk/releases/download/v28.1/Magisk-v28.1.apk"
-          unzip -p magisk.apk lib/x86_64/libmagiskboot.so > magiskboot
-          chmod +x magiskboot
-          rm -rf boot_pack && mkdir -p boot_pack
-          (
-            cd boot_pack
-            ../magiskboot unpack ../stock_boot.img
-            echo "=== Unpacked stock_boot.img ==="
-            ls -lh
-          )
 
-          KIMG_BOOT=""
-          if [ -f boot_pack/dtb ] || [ -f boot_pack/kernel_dtb ]; then
-            for c in out/arch/arm64/boot/Image.gz out/arch/arm64/boot/Image out/arch/arm64/boot/Image.gz-dtb; do
-              if [ -f "$c" ]; then
-                KIMG_BOOT="$c"
-                break
-              fi
-            done
-          else
-            for c in out/arch/arm64/boot/Image.gz-dtb out/arch/arm64/boot/Image.gz out/arch/arm64/boot/Image; do
-              if [ -f "$c" ]; then
-                KIMG_BOOT="$c"
-                break
-              fi
-            done
-          fi
-          test -n "$KIMG_BOOT"
-          cp "$KIMG_BOOT" boot_pack/kernel
-          (
-            cd boot_pack
-            ../magiskboot repack ../stock_boot.img ../new-boot.img
-          )
-          ls -lh new-boot.img
-
-          KIMG_AK3=""
-          for c in out/arch/arm64/boot/Image.gz-dtb out/arch/arm64/boot/Image.gz out/arch/arm64/boot/Image; do
-            if [ -f "$c" ]; then
-              KIMG_AK3="$c"
-              break
-            fi
-          done
-          test -n "$KIMG_AK3"
+          # 直接使用 Image.gz-dtb，确保 DTB 被包含
+          KIMG="out/arch/arm64/boot/Image.gz-dtb"
+          test -f "$KIMG"
 
           rm -rf /tmp/anykernel3
           git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git /tmp/anykernel3
-          cp "$KIMG_AK3" "/tmp/anykernel3/$(basename "$KIMG_AK3")"
-          (
-            cd /tmp/anykernel3
-            sed -i 's/^do\.devicecheck=.*/do.devicecheck=0/' anykernel.sh
-            sed -i 's/^do\.modules=.*/do.modules=0/' anykernel.sh
-            sed -i 's/^do\.systemless=.*/do.systemless=0/' anykernel.sh
-            sed -i 's/^do\.cleanup=.*/do.cleanup=1/' anykernel.sh
-            sed -i 's/^device\.name1=.*/device.name1=meizu16t/' anykernel.sh
-            sed -i 's|^block=.*|block=/dev/block/bootdevice/by-name/boot|' anykernel.sh
-            sed -i 's/^is_slot_device=.*/is_slot_device=0/' anykernel.sh
-            zip -r9 "$ROOT_DIR/Meizu16T-SukiSU-KPM-AnyKernel3.zip" * -x .git\* README.md *placeholder
-          )
-          ls -lh "$ROOT_DIR/Meizu16T-SukiSU-KPM-AnyKernel3.zip"
+          cp "$KIMG" "/tmp/anykernel3/$(basename "$KIMG")"
+
+          cd /tmp/anykernel3
+          # 设备检查：设置为 Meizu 16T 的准确代号
+          sed -i 's/^do\.devicecheck=.*/do.devicecheck=1/' anykernel.sh
+          sed -i 's/^do\.modules=.*/do.modules=0/' anykernel.sh
+          sed -i 's/^do\.systemless=.*/do.systemless=0/' anykernel.sh
+          sed -i 's/^do\.cleanup=.*/do.cleanup=1/' anykernel.sh
+          sed -i 's/^device\.name1=.*/device.name1=meizu_16T/' anykernel.sh
+          # 如果设备代号不匹配，可保留 name2 作为后备
+          sed -i 's/^device\.name2=.*/device.name2=M1928/' anykernel.sh 2>/dev/null || echo "device.name2=M1928" >> anykernel.sh
+          sed -i 's|^block=.*|block=/dev/block/bootdevice/by-name/boot|' anykernel.sh
+          sed -i 's/^is_slot_device=.*/is_slot_device=0/' anykernel.sh
+
+          zip -r9 "$ROOT_DIR/Meizu16T-SukiSU-Kernel-AnyKernel3.zip" * -x .git\* README.md *placeholder
+          ls -lh "$ROOT_DIR/Meizu16T-SukiSU-Kernel-AnyKernel3.zip"
 
       - name: 7. Print build diagnostics
         if: always()
         run: |
           echo "=== CONFIG SUMMARY ==="
-          grep -E "CONFIG_CC_STACKPROTECTOR|CONFIG_KSU|CONFIG_SUKISU|CONFIG_KPM|CONFIG_KPROBES|CONFIG_MODVERSIONS|CONFIG_EFI" out/.config 2>/dev/null || true
-          echo "=== ERRORS & WARNINGS ==="
-          grep -n -E "error:|undefined reference|multiple definition|No such file or directory|dangerous relocation|warning:|WARNING:" out/build.log 2>/dev/null | tail -n 100 || true
-          echo "=== LAST 120 LINES OF out/build.log ==="
-          tail -n 120 out/build.log 2>/dev/null || true
+          grep -E "CONFIG_(CC_STACKPROTECTOR|KSU|KPROBES|BUILD_ARM64_APPENDED_DTB_IMAGE)" out/.config 2>/dev/null || true
+          echo "=== ERRORS ==="
+          grep -n -E "error:|undefined reference|multiple definition|dangerous relocation" out/build.log 2>/dev/null | tail -n 50 || echo "NONE"
+          echo "=== LAST 60 LINES ==="
+          tail -n 60 out/build.log 2>/dev/null || true
 
       - name: 8. Upload artifacts
         if: always()
@@ -458,6 +220,7 @@ jobs:
         with:
           name: Meizu16T-SukiSU-Kernel
           path: |
-            Meizu16T-SukiSU-KPM-AnyKernel3.zip
-            new-boot.img
+            Meizu16T-SukiSU-Kernel-AnyKernel3.zip
             out/build.log
+            out/.config
+            out/arch/arm64/boot/Image.gz-dtb
