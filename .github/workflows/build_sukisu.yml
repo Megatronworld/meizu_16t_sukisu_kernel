@@ -1,8 +1,6 @@
 name: Build Pure Stock Kernel
-
 on:
   workflow_dispatch:
-
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -10,125 +8,35 @@ jobs:
       - name: 1. Clone kernel source
         run: |
           set -e
-          export GIT_TERMINAL_PROMPT=0
-          git config --global --unset http.lowSpeedLimit 2>/dev/null || true
-          git config --global --unset http.lowSpeedTime 2>/dev/null || true
-          git config --global http.version HTTP/1.1
-          git config --global http.postBuffer 1073741824
-
-          KERNEL_MIRROR="https://github.com/Megatronworld/android_kernel_meizu_sm8150.git"
-          KERNEL_UPSTREAM="https://github.com/mokee/android_kernel_meizu_sm8150.git"
-          KERNEL_BRANCH="mkq-mr1"
-
-          try_fetch_repo() {
-            local url="$1"
-            find . -mindepth 1 -maxdepth 1 ! -name '.git' -exec rm -rf {} +
-            rm -rf .git
-            if timeout -k 15 300 git clone --depth=1 --single-branch --branch "$KERNEL_BRANCH" "$url" . >/dev/null 2>&1; then
-              return 0
-            fi
-            find . -mindepth 1 -maxdepth 1 ! -name '.git' -exec rm -rf {} +
-            rm -rf .git
-            git init -q
-            git remote add origin "$url"
-            if timeout -k 15 300 git fetch --depth=1 origin "$KERNEL_BRANCH" >/dev/null 2>&1 && git checkout -q FETCH_HEAD; then
-              return 0
-            fi
-            return 1
-          }
-
-          cloned=0
-          for i in 1 2 3; do
-            if git ls-remote --heads "$KERNEL_MIRROR" "$KERNEL_BRANCH" >/dev/null 2>&1 && try_fetch_repo "$KERNEL_MIRROR"; then
-              echo "Cloned kernel from mirror: $KERNEL_MIRROR"
-              cloned=1
-              break
-            fi
-            if try_fetch_repo "$KERNEL_UPSTREAM"; then
-              echo "Cloned kernel from upstream: $KERNEL_UPSTREAM"
-              cloned=1
-              break
-            fi
-            echo "Kernel clone retry ($i/3)..."
-            sleep 5
-          done
-          test "$cloned" -eq 1
-
+          git clone --depth=1 --single-branch --branch mkq-mr1 https://github.com/mokee/android_kernel_meizu_sm8150.git . 2>/dev/null || git clone --depth=1 --single-branch --branch mkq-mr1 https://github.com/Megatronworld/android_kernel_meizu_sm8150.git .
+          rm -rf .git
       - name: 2. Build inside Docker (GCC 9 + DTC patch)
         run: |
-          docker run --rm \
-            -v ${{ github.workspace }}:/workspace \
-            -w /workspace \
-            ubuntu:20.04 \
-            bash -c '
-              set -e
-              echo "=== 安装编译环境（GCC 9） ==="
-              apt-get update
-              apt-get install -y build-essential libncurses-dev bison flex libssl-dev bc wget python3 zip gcc-9 g++-9 gcc-aarch64-linux-gnu g++-aarch64-linux-gnu binutils-aarch64-linux-gnu git
-
-              echo "=== 修复 Python 3 兼容问题 ==="
-              if [ -f scripts/gcc-wrapper.py ]; then
-                printf "#!/usr/bin/env python3\nimport sys, subprocess\nsys.exit(subprocess.run(sys.argv[1:]).returncode)\n" > scripts/gcc-wrapper.py
-                chmod +x scripts/gcc-wrapper.py
-              fi
-
-              echo "=== 修复 DTC yylloc 多重定义问题 ==="
-              sed -i "s/^YYLTYPE yylloc;/extern YYLTYPE yylloc;/" scripts/dtc/dtc-lexer.l
-              sed -i "s/^YYLTYPE yylloc;/extern YYLTYPE yylloc;/" scripts/dtc/dtc-lexer.lex.c 2>/dev/null || true
-              sed -i "/^YYLTYPE yylloc;/d" scripts/dtc/dtc-parser.y 2>/dev/null || true
-              sed -i "/^YYLTYPE yylloc;/d" scripts/dtc/dtc-parser.tab.c 2>/dev/null || true
-
-              echo "=== 开始配置内核（强制使用 GCC 9） ==="
-              mkdir -p out
-              K_FLAGS="ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCC=gcc-9 HOSTCXX=g++-9 HOSTCFLAGS=\"-fcommon -Wno-error\" KCFLAGS=\"-fno-stack-protector -Wno-error\""
-              
-              eval make -j$(nproc) O=out $K_FLAGS vendor/sm8150_defconfig
-              
-              scripts/config --file out/.config \
-                -d CC_STACKPROTECTOR_STRONG \
-                -d CC_STACKPROTECTOR_REGULAR \
-                -d MODVERSIONS \
-                -e CC_STACKPROTECTOR_NONE 2>/dev/null || true
-
-              (yes "" || true) | eval make -j$(nproc) O=out $K_FLAGS olddefconfig
-
-              echo "=== 正式编译 (Image.gz) ==="
-              set -o pipefail
-              eval make -j$(nproc) O=out $K_FLAGS Image.gz 2>&1 | tee out/build.log || {
-                echo "==================== BUILD FAILED ===================="
-                exit 1
-              }
-            '
-
+          docker run --rm -v ${{ github.workspace }}:/workspace -w /workspace ubuntu:20.04 bash -c '
+            set -e
+            apt-get update && apt-get install -y build-essential libncurses-dev bison flex libssl-dev bc wget python3 zip gcc-9 g++-9 gcc-aarch64-linux-gnu g++-aarch64-linux-gnu binutils-aarch64-linux-gnu git
+            if [ -f scripts/gcc-wrapper.py ]; then printf "#!/usr/bin/env python3\nimport sys, subprocess\nsys.exit(subprocess.run(sys.argv[1:]).returncode)\n" > scripts/gcc-wrapper.py; chmod +x scripts/gcc-wrapper.py; fi
+            sed -i "s/^YYLTYPE yylloc;/extern YYLTYPE yylloc;/" scripts/dtc/dtc-lexer.l
+            sed -i "s/^YYLTYPE yylloc;/extern YYLTYPE yylloc;/" scripts/dtc/dtc-lexer.lex.c 2>/dev/null || true
+            sed -i "/^YYLTYPE yylloc;/d" scripts/dtc/dtc-parser.y 2>/dev/null || true
+            sed -i "/^YYLTYPE yylloc;/d" scripts/dtc/dtc-parser.tab.c 2>/dev/null || true
+            mkdir -p out
+            K_FLAGS="ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCC=gcc-9 HOSTCXX=g++-9 HOSTCFLAGS=\"-fcommon -Wno-error\" KCFLAGS=\"-fno-stack-protector -Wno-error\""
+            eval make -j$(nproc) O=out $K_FLAGS vendor/sm8150_defconfig
+            scripts/config --file out/.config -d CC_STACKPROTECTOR_STRONG -d CC_STACKPROTECTOR_REGULAR -d MODVERSIONS -e CC_STACKPROTECTOR_NONE 2>/dev/null || true
+            (yes "" || true) | eval make -j$(nproc) O=out $K_FLAGS olddefconfig
+            eval make -j$(nproc) O=out $K_FLAGS Image.gz 2>&1 | tee out/build.log
+          '
       - name: 3. Fix permissions
         run: sudo chown -R $USER:$USER ${{ github.workspace }}
-
       - name: 4. Pack AnyKernel3
         run: |
           set -e
-          ROOT_DIR="$(pwd)"
           KIMG="out/arch/arm64/boot/Image.gz"
-          
-          ls -lh out/arch/arm64/boot/
-          if [ ! -f "$KIMG" ]; then
-            echo "ERROR: Image.gz not found!"
-            exit 1
-          fi
-
-          rm -rf /tmp/anykernel3
-          git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git /tmp/anykernel3
+          rm -rf /tmp/anykernel3 && git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git /tmp/anykernel3
           cp "$KIMG" "/tmp/anykernel3/kernel"
-
-          cd /tmp/anykernel3
-          sed -i 's/^do\.devicecheck=.*/do.devicecheck=0/' anykernel.sh
-          sed -i 's/^do\.modules=.*/do.modules=0/' anykernel.sh
-          sed -i 's/^do\.cleanup=.*/do.cleanup=1/' anykernel.sh
-          sed -i 's|^block=.*|block=/dev/block/bootdevice/by-name/boot|' anykernel.sh
-          sed -i 's/^is_slot_device=.*/is_slot_device=0/' anykernel.sh
-
-          zip -r9 "$ROOT_DIR/Pure-Stock-Kernel-AnyKernel3.zip" * -x .git\* README.md *placeholder
-          ls -lh "$ROOT_DIR/Pure-Stock-Kernel-AnyKernel3.zip"
-
+          cd /tmp/anykernel3 && sed -i 's/^do\.devicecheck=.*/do.devicecheck=0/' anykernel.sh && sed -i 's/^do\.modules=.*/do.modules=0/' anykernel.sh
+          zip -r9 "${{ github.workspace }}/Pure-Stock-Kernel-AnyKernel3.zip" * -x .git\* README.md *placeholder
       - name: 5. Upload artifacts
         uses: actions/upload-artifact@v4
         with:
