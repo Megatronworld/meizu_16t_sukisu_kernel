@@ -289,12 +289,21 @@ jobs:
           set -e
           wget -qO stock_boot.img "https://github.com/Megatronworld/meizu_16t_sukisu_kernel/releases/download/meizu-boot/boot.img"
           KIMG=""
-          for c in out/arch/arm64/boot/Image.gz-dtb out/arch/arm64/boot/Image.gz out/arch/arm64/boot/Image; do
-            if [ -f "$c" ]; then
-              KIMG="$c"
-              break
-            fi
-          done
+          if [ -f boot_pack/kernel_dtb ]; then
+            for c in out/arch/arm64/boot/Image out/arch/arm64/boot/Image.gz out/arch/arm64/boot/Image.gz-dtb; do
+              if [ -f "$c" ]; then
+                KIMG="$c"
+                break
+              fi
+            done
+          else
+            for c in out/arch/arm64/boot/Image.gz-dtb out/arch/arm64/boot/Image.gz out/arch/arm64/boot/Image; do
+              if [ -f "$c" ]; then
+                KIMG="$c"
+                break
+              fi
+            done
+          fi
           test -n "$KIMG"
           echo "Using kernel image: $KIMG"
           ls -lh "$KIMG"
