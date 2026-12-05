@@ -74,7 +74,7 @@ jobs:
 
               echo "=== 修复 dtc yylloc 多重定义问题 ==="
               sed -i "s/^YYLTYPE yylloc;/extern YYLTYPE yylloc;/" scripts/dtc/dtc-lexer.l
-              sed -i "s/^YYLTYPE yylloc;/extern YYLTYPE yylloc;/" scripts/dtc/dtc-lexer.lex.c
+              sed -i "s/^YYLTYPE yylloc;/extern YYLTYPE yylloc;/" scripts/dtc/dtc-lexer.lex.c 2>/dev/null || true
 
               echo "=== 开始配置内核 ==="
               mkdir -p out
