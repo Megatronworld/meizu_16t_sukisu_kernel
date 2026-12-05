@@ -25,10 +25,13 @@ jobs:
       - name: Setup Clang toolchain
         run: |
           mkdir -p ~/tc
-          curl -sSL "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/main/clang-r487747c.tar.gz" -o ~/tc/clang.tar.gz || true
-          if [ -s ~/tc/clang.tar.gz ]; then
+          curl -fsSL "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/main/clang-r487747c.tar.gz" -o ~/tc/clang.tar.gz || rm -f ~/tc/clang.tar.gz
+          if [ -s ~/tc/clang.tar.gz ] && gzip -t ~/tc/clang.tar.gz 2>/dev/null; then
             tar -xzf ~/tc/clang.tar.gz -C ~/tc
+            rm -f ~/tc/clang.tar.gz
           else
+            rm -f ~/tc/clang.tar.gz
+            sudo apt-get update
             sudo apt-get install -y --no-install-recommends clang llvm lld
           fi
 
@@ -46,11 +49,11 @@ jobs:
           export KBUILD_BUILD_USER=Megatronworld
           export KBUILD_BUILD_HOST=SukiSU-KPM
 
-          if [ -d ~/tc/bin ]; then
+          if [ -x ~/tc/bin/clang ]; then
             export PATH="$HOME/tc/bin:$PATH"
             TOOLCHAIN_ARGS="CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip CROSS_COMPILE=aarch64-linux-android- CROSS_COMPILE_ARM32=arm-linux-androideabi-"
           else
-            TOOLCHAIN_ARGS="CC=clang"
+            TOOLCHAIN_ARGS="CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip"
           fi
 
           DEFCONFIG=""
@@ -72,7 +75,6 @@ jobs:
           echo "Using DEFCONFIG: ${DEFCONFIG:-vendor/sm8150-perf_defconfig}"
           make -j$(nproc) O=out ARCH=$ARCH $TOOLCHAIN_ARGS "${DEFCONFIG:-vendor/sm8150-perf_defconfig}"
 
-          # Enable core SukiSU, kprobes, and KPM related options if present in Kconfig
           for sym in CONFIG_KSU CONFIG_KPROBES CONFIG_KSU_KPM CONFIG_KPM; do
             scripts/config --file out/.config -e "$sym" || true
           done
