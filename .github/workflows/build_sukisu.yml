@@ -1,4 +1,4 @@
-name: Build Meizu 16T Pure SukiSU Kernel
+﻿name: Build Meizu 16T Pure SukiSU Kernel
 
 on:
   workflow_dispatch:
@@ -161,30 +161,14 @@ jobs:
           COMPAT_EOF
 
           python3 - << 'EFIFIX'
-          import glob, os, re
-
-          efi_path = 'arch/arm64/kernel/efi-entry.S'
-          if os.path.exists(efi_path):
-              efi_lines = open(efi_path, 'r', encoding='utf-8', errors='ignore').read().splitlines()
-              print("=== efi-entry.S lines 1-100 ===")
-              for idx in range(0, min(len(efi_lines), 100)):
-                  print(f"{idx+1}: {efi_lines[idx]}")
-
-          for p in glob.glob('arch/arm64/kernel/**/*.[sS]', recursive=True):
+          import os, re
+          p = 'arch/arm64/kernel/efi-entry.S'
+          if os.path.exists(p):
               raw = open(p, 'r', encoding='utf-8', errors='ignore').read()
-              if 'stext_offset' in raw:
-                  lines = raw.splitlines()
-                  changed = False
-                  for idx, line in enumerate(lines):
-                      if 'stext_offset' in line:
-                          print(f"Found {p}:{idx+1}: {line}")
-                          new_line = re.sub(r'\.(long|word|short)\b', '.quad', line)
-                          if new_line != line:
-                              lines[idx] = new_line
-                              changed = True
-                              print(f"Patched {p}:{idx+1}: {line.strip()} -> {new_line.strip()}")
-                  if changed:
-                      open(p, 'w', encoding='utf-8').write('\n'.join(lines) + '\n')
+              patched = re.sub(r'\bldr\s+w(\d+)\s*,\s*=stext_offset\b', r'ldr\tx\1, =stext_offset', raw)
+              if patched != raw:
+                  open(p, 'w', encoding='utf-8').write(patched)
+                  print("Patched efi-entry.S ldr wN, =stext_offset to 64-bit xN")
           EFIFIX
 
           python3 - << 'IPAFIX'
@@ -262,6 +246,7 @@ jobs:
               -d CC_STACKPROTECTOR_AUTO \
               -d MODVERSIONS \
               -d MODULE_REL_CRCS \
+              -d EFI \
               -d EFI_STUB \
               -e CC_STACKPROTECTOR_NONE \
               -e SECTION_MISMATCH_WARN_ONLY 2>/dev/null || true
@@ -270,6 +255,7 @@ jobs:
                    -e 's/^CONFIG_CC_STACKPROTECTOR_AUTO=.*/# CONFIG_CC_STACKPROTECTOR_AUTO is not set/' \
                    -e 's/^CONFIG_MODVERSIONS=.*/# CONFIG_MODVERSIONS is not set/' \
                    -e 's/^CONFIG_MODULE_REL_CRCS=.*/# CONFIG_MODULE_REL_CRCS is not set/' \
+                   -e 's/^CONFIG_EFI=.*/# CONFIG_EFI is not set/' \
                    -e 's/^CONFIG_EFI_STUB=.*/# CONFIG_EFI_STUB is not set/' \
                    -e 's/^# CONFIG_CC_STACKPROTECTOR_NONE is not set/CONFIG_CC_STACKPROTECTOR_NONE=y/' \
                    -e 's/^# CONFIG_SECTION_MISMATCH_WARN_ONLY is not set/CONFIG_SECTION_MISMATCH_WARN_ONLY=y/' out/.config
