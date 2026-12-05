@@ -91,7 +91,7 @@ jobs:
           test "$ok" -eq 1
           git checkout kernel/sched/ 2>/dev/null || true
 
-      - name: 4. Prepare compat headers, fix wrapper, makefile, efi-entry and ipa.c
+      - name: 4. Prepare compat headers, fix wrapper, makefile, efi-entry, ipa.c and kernelsu 4.14 compat
         run: |
           set -e
           cat << 'SHIM_EOF' > include/linux/pgtable.h
@@ -154,6 +154,36 @@ jobs:
           #endif /* __ASSEMBLY__ */
           #endif /* _SUKISU_COMPAT_H */
           COMPAT_EOF
+          python3 - << 'KSU414FIX'
+          import os, re, glob
+
+          for p in glob.glob('drivers/kernelsu/**/*.[ch]', recursive=True):
+              raw = open(p, 'r', encoding='utf-8', errors='ignore').read()
+              if 'strncpy_from_user_nofault' in raw:
+                  patched = raw.replace('strncpy_from_user_nofault', 'strncpy_from_user')
+                  open(p, 'w', encoding='utf-8').write(patched)
+                  print(f"Replaced strncpy_from_user_nofault in {p}")
+
+          lsm_path = 'drivers/kernelsu/hook/lsm_hook.c'
+          if os.path.exists(lsm_path):
+              raw = open(lsm_path, 'r', encoding='utf-8', errors='ignore').read()
+              patched = raw
+              patched = re.sub(r'\bstruct\s+hlist_head\b', 'struct list_head', patched)
+              patched = re.sub(r'\bstruct\s+hlist_node\b', 'struct list_head', patched)
+              patched = re.sub(r'\bhlist_for_each_entry_safe\b', 'list_for_each_entry_safe', patched)
+              patched = re.sub(r'\bhlist_for_each_entry\b', 'list_for_each_entry', patched)
+              patched = re.sub(r'\bhlist_add_head\b', 'list_add', patched)
+              patched = re.sub(r'\bhlist_del_init\b', 'list_del_init', patched)
+              patched = re.sub(r'\bhlist_del\b', 'list_del', patched)
+              patched = re.sub(r'\bhlist_empty\b', 'list_empty', patched)
+              patched = re.sub(r'->pprev\b', '->prev', patched)
+              patched = re.sub(r'\.pprev\b', '.prev', patched)
+              patched = re.sub(r'->first\b', '->next', patched)
+              patched = re.sub(r'\.first\b', '.next', patched)
+              if patched != raw:
+                  open(lsm_path, 'w', encoding='utf-8').write(patched)
+                  print("Patched lsm_hook.c hlist/list_head compatibility for 4.14")
+          KSU414FIX
           python3 - << 'EFIFIX'
           import os, re
           p = 'arch/arm64/kernel/efi-entry.S'
