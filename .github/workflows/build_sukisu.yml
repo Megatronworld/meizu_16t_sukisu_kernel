@@ -20,6 +20,9 @@ jobs:
             apt-get update
             apt-get install -y build-essential libncurses-dev bison flex libssl-dev bc wget python3 zip gcc-9 g++-9 gcc-aarch64-linux-gnu g++-aarch64-linux-gnu binutils-aarch64-linux-gnu git
             
+            # 关键修复：建立 python 软链接
+            ln -sf /usr/bin/python3 /usr/bin/python
+            
             echo "=== 修复 Python 3 兼容问题 ==="
             if [ -f scripts/gcc-wrapper.py ]; then printf "#!/usr/bin/env python3\nimport sys, subprocess\nsys.exit(subprocess.run(sys.argv[1:]).returncode)\n" > scripts/gcc-wrapper.py; chmod +x scripts/gcc-wrapper.py; fi
             
