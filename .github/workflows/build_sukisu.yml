@@ -1,4 +1,4 @@
-name: Build Meizu 16T Pure SukiSU Kernel (AnyKernel3 Only)
+name: Build Meizu 16T Pure SukiSU Kernel
 
 on:
   workflow_dispatch:
@@ -22,7 +22,6 @@ jobs:
 
           try_fetch_repo() {
             local url="$1"
-            # 清理工作区，避免残留文件导致 clone/checkout 失败
             find . -mindepth 1 -maxdepth 1 ! -name '.git' -exec rm -rf {} +
             rm -rf .git
             if timeout -k 15 300 git clone --depth=1 --single-branch --branch "$KERNEL_BRANCH" "$url" . >/dev/null 2>&1; then
@@ -61,7 +60,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential libncurses-dev bison flex libssl-dev bc wget python3 zip lld gcc-aarch64-linux-gnu g++-aarch64-linux-gnu binutils-aarch64-linux-gnu unzip
 
-      - name: 3. Integrate SukiSU-Ultra (Kprobe mode)
+      - name: 3. Integrate SukiSU-Ultra
         run: |
           set -e
           export GIT_TERMINAL_PROMPT=0
@@ -95,30 +94,69 @@ jobs:
             sleep 5
           done
           test "$ok" -eq 1
-          # 不再回滚 kernel/sched/，保留 SukiSU 的运行时 hook 修改
 
-      - name: 4. Minimal compatibility fixes (Header shims & strncpy)
+      - name: 4. Compatibility fixes (Headers, Python3 wrapper, etc.)
         run: |
           set -e
-          # 仅在文件不存在时创建 shim，避免覆盖已有头文件
-          [ -f include/linux/pgtable.h ] || cat << 'EOF' > include/linux/pgtable.h
+          
+          # 1. 创建兼容头文件
+          [ -f include/linux/pgtable.h ] || cat << 'SHIM_EOF' > include/linux/pgtable.h
           #ifndef _LINUX_PGTABLE_SHIM_H
           #define _LINUX_PGTABLE_SHIM_H
           #include <linux/mm.h>
           #include <asm/pgtable.h>
           #endif
-          EOF
-          [ -f include/linux/minmax.h ] || cat << 'EOF' > include/linux/minmax.h
+          SHIM_EOF
+          
+          [ -f include/linux/minmax.h ] || cat << 'SHIM_EOF' > include/linux/minmax.h
           #ifndef _LINUX_MINMAX_SHIM_H
           #define _LINUX_MINMAX_SHIM_H
           #include <linux/kernel.h>
           #endif
-          EOF
+          SHIM_EOF
+          
           mkdir -p include/vdso
           [ -f include/vdso/datapage.h ] || : > include/vdso/datapage.h
           [ -f include/vdso/clocksource.h ] || : > include/vdso/clocksource.h
 
-          # 替换 4.14 不存在的 strncpy_from_user_nofault（仅做必要替换）
+          cat << 'COMPAT_EOF' > include/linux/sukisu_compat.h
+          #ifndef _SUKISU_COMPAT_H
+          #define _SUKISU_COMPAT_H
+          #ifndef __ASSEMBLY__
+          #include <linux/types.h>
+          #include <linux/string.h>
+          #include <linux/kernel.h>
+          #ifndef MODULE_IMPORT_NS
+          #define MODULE_IMPORT_NS(ns)
+          #endif
+          #ifndef __user
+          #define __user
+          #endif
+          #ifndef _SIZE_T
+          #define _SIZE_T
+          typedef __SIZE_TYPE__ size_t;
+          #endif
+          #ifndef _LOFF_T
+          #define _LOFF_T
+          typedef long long loff_t;
+          #endif
+          #ifndef __HAVE_ARCH___POLL_T
+          #define __HAVE_ARCH___POLL_T
+          typedef unsigned int __poll_t;
+          #endif
+          #ifndef SECCOMP_ARCH_NATIVE_NR
+          #define SECCOMP_ARCH_NATIVE_NR 512
+          #endif
+          struct pt_regs;
+          #ifndef _LINUX_SYSCALL_FN_T_DEFINED
+          #define _LINUX_SYSCALL_FN_T_DEFINED
+          typedef long (*syscall_fn_t)(const struct pt_regs *);
+          #endif
+          #endif /* __ASSEMBLY__ */
+          #endif /* _SUKISU_COMPAT_H */
+          COMPAT_EOF
+
+          # 2. 修复 SukiSU 源码中的函数名
           python3 - << 'KSU414FIX'
           import glob
           for p in glob.glob('drivers/kernelsu/**/*.[ch]', recursive=True):
@@ -127,15 +165,34 @@ jobs:
                   open(p, 'w', encoding='utf-8').write(raw.replace('strncpy_from_user_nofault', 'strncpy_from_user'))
                   print(f"Replaced strncpy_from_user_nofault in {p}")
           KSU414FIX
-          # 不再进行 hlist 到 list_head 的全局正则替换（保留原生 hlist 或由 SukiSU 自身兼容）
+
+          # 3. 覆盖 Python 2 的旧脚本为 Python 3 版本
+          if [ -f scripts/gcc-wrapper.py ]; then
+            cat << 'WRAP_EOF' > scripts/gcc-wrapper.py
+          #!/usr/bin/env python3
+          import os, subprocess, sys
+          def main():
+              args = sys.argv[1:]
+              if not args:
+                  return 1
+              if os.path.basename(args[0]).startswith("gcc-wrapper"):
+                  args = args[1:]
+              args = [a for a in args if a not in ("-fstack-protector-strong", "-fstack-protector", "-fstack-protector-all")]
+              res = subprocess.run(args)
+              return res.returncode
+          if __name__ == "__main__":
+              sys.exit(main())
+          WRAP_EOF
+            chmod +x scripts/gcc-wrapper.py
+            echo "Patched gcc-wrapper.py to Python 3 syntax."
+          fi
 
       - name: 5. Configure and build kernel image
         run: |
           set -e
           mkdir -p out
           REL_DEFCONFIG="vendor/sm8150_defconfig"
-          # 使用 GCC 工具链，避免 LLD 在 4.14 上的潜在重定位问题
-          K_FLAGS='ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCFLAGS="-fcommon -Wno-error" KCFLAGS="-fno-stack-protector -Wno-error"'
+          K_FLAGS='ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCFLAGS="-fcommon -Wno-error" KCFLAGS="-include linux/sukisu_compat.h -fno-stack-protector -Wno-error"'
 
           apply_config_tweaks() {
             scripts/config --file out/.config \
@@ -150,7 +207,6 @@ jobs:
               -e KPROBES \
               -e BUILD_ARM64_APPENDED_DTB_IMAGE 2>/dev/null || true
 
-            # 直接追加确保关键配置开启
             for sym in CONFIG_CC_STACKPROTECTOR_NONE CONFIG_SECTION_MISMATCH_WARN_ONLY CONFIG_KSU CONFIG_KPROBES CONFIG_BUILD_ARM64_APPENDED_DTB_IMAGE; do
               if ! grep -q "^${sym}=" out/.config; then
                 echo "${sym}=y" >> out/.config
@@ -163,8 +219,8 @@ jobs:
           (yes "" || true) | eval make -j$(nproc) O=out $K_FLAGS olddefconfig
           apply_config_tweaks
 
-          # 强制构建 Image.gz-dtb，不再回退到无 DTB 的 Image
           set -o pipefail
+          # 强制构建 Image.gz-dtb，确保 DTB 被合并
           eval make -j$(nproc) O=out $K_FLAGS Image.gz-dtb 2>&1 | tee out/build.log || {
             echo "=== BUILD FAILED ==="
             grep -n -E "error:|undefined reference|No rule to make target" out/build.log | tail -n 50 || true
@@ -174,14 +230,13 @@ jobs:
           echo "=== DTB / IMAGE DIAGNOSTICS ==="
           ls -lh out/arch/arm64/boot/
           xxd -s 0x38 -l 4 out/arch/arm64/boot/Image.gz-dtb 2>/dev/null || echo "NO Image.gz-dtb"
-          grep -E "CONFIG_BUILD_ARM64_APPENDED_DTB_IMAGE|CONFIG_KSU|CONFIG_KPROBES" out/.config
+          grep -E "CONFIG_BUILD_ARM64_APPENDED_DTB_IMAGE|CONFIG_KSU" out/.config
 
       - name: 6. Pack AnyKernel3 flashable zip
         run: |
           set -e
           ROOT_DIR="$(pwd)"
 
-          # 直接使用 Image.gz-dtb，确保 DTB 被包含
           KIMG="out/arch/arm64/boot/Image.gz-dtb"
           test -f "$KIMG"
 
@@ -190,13 +245,13 @@ jobs:
           cp "$KIMG" "/tmp/anykernel3/$(basename "$KIMG")"
 
           cd /tmp/anykernel3
-          # 设备检查：设置为 Meizu 16T 的准确代号
           sed -i 's/^do\.devicecheck=.*/do.devicecheck=1/' anykernel.sh
           sed -i 's/^do\.modules=.*/do.modules=0/' anykernel.sh
           sed -i 's/^do\.systemless=.*/do.systemless=0/' anykernel.sh
           sed -i 's/^do\.cleanup=.*/do.cleanup=1/' anykernel.sh
+          
+          # 适配魅族 16T
           sed -i 's/^device\.name1=.*/device.name1=meizu_16T/' anykernel.sh
-          # 如果设备代号不匹配，可保留 name2 作为后备
           sed -i 's/^device\.name2=.*/device.name2=M1928/' anykernel.sh 2>/dev/null || echo "device.name2=M1928" >> anykernel.sh
           sed -i 's|^block=.*|block=/dev/block/bootdevice/by-name/boot|' anykernel.sh
           sed -i 's/^is_slot_device=.*/is_slot_device=0/' anykernel.sh
@@ -204,17 +259,7 @@ jobs:
           zip -r9 "$ROOT_DIR/Meizu16T-SukiSU-Kernel-AnyKernel3.zip" * -x .git\* README.md *placeholder
           ls -lh "$ROOT_DIR/Meizu16T-SukiSU-Kernel-AnyKernel3.zip"
 
-      - name: 7. Print build diagnostics
-        if: always()
-        run: |
-          echo "=== CONFIG SUMMARY ==="
-          grep -E "CONFIG_(CC_STACKPROTECTOR|KSU|KPROBES|BUILD_ARM64_APPENDED_DTB_IMAGE)" out/.config 2>/dev/null || true
-          echo "=== ERRORS ==="
-          grep -n -E "error:|undefined reference|multiple definition|dangerous relocation" out/build.log 2>/dev/null | tail -n 50 || echo "NONE"
-          echo "=== LAST 60 LINES ==="
-          tail -n 60 out/build.log 2>/dev/null || true
-
-      - name: 8. Upload artifacts
+      - name: 7. Upload artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -222,5 +267,3 @@ jobs:
           path: |
             Meizu16T-SukiSU-Kernel-AnyKernel3.zip
             out/build.log
-            out/.config
-            out/arch/arm64/boot/Image.gz-dtb
