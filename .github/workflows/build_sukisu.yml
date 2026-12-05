@@ -1,4 +1,4 @@
-﻿name: Build Meizu 16T Pure SukiSU Kernel
+name: Build Meizu 16T Pure SukiSU Kernel
 
 on:
   workflow_dispatch:
@@ -288,9 +288,22 @@ jobs:
         run: |
           set -e
           wget -qO stock_boot.img "https://github.com/Megatronworld/meizu_16t_sukisu_kernel/releases/download/meizu-boot/boot.img"
+          wget -qO magisk.apk "https://github.com/Megatronworld/meizu_16t_sukisu_kernel/releases/download/meizu-boot/Magisk-v28.1.apk" \
+            || wget -qO magisk.apk "https://github.com/topjohnwu/Magisk/releases/download/v28.1/Magisk-v28.1.apk"
+          unzip -p magisk.apk lib/x86_64/libmagiskboot.so > magiskboot
+          chmod +x magiskboot
+
+          rm -rf boot_pack && mkdir -p boot_pack
+          (
+            cd boot_pack
+            ../magiskboot unpack ../stock_boot.img
+            echo "=== Unpacked stock_boot.img ==="
+            ls -lh
+          )
+
           KIMG=""
-          if [ -f boot_pack/kernel_dtb ]; then
-            for c in out/arch/arm64/boot/Image out/arch/arm64/boot/Image.gz out/arch/arm64/boot/Image.gz-dtb; do
+          if [ -f boot_pack/dtb ] || [ -f boot_pack/kernel_dtb ]; then
+            for c in out/arch/arm64/boot/Image.gz out/arch/arm64/boot/Image out/arch/arm64/boot/Image.gz-dtb; do
               if [ -f "$c" ]; then
                 KIMG="$c"
                 break
@@ -304,27 +317,35 @@ jobs:
               fi
             done
           fi
+
           test -n "$KIMG"
           echo "Using kernel image: $KIMG"
           ls -lh "$KIMG"
-
-          wget -qO magisk.apk "https://github.com/Megatronworld/meizu_16t_sukisu_kernel/releases/download/meizu-boot/Magisk-v28.1.apk" \
-            || wget -qO magisk.apk "https://github.com/topjohnwu/Magisk/releases/download/v28.1/Magisk-v28.1.apk"
-
-          unzip -p magisk.apk lib/x86_64/libmagiskboot.so > magiskboot
-          chmod +x magiskboot
-          rm -rf boot_pack && mkdir -p boot_pack && cd boot_pack
-          ../magiskboot unpack ../stock_boot.img
-          echo "=== Unpacked stock_boot.img ==="
-          ls -lh
-          cp "../$KIMG" kernel
+          cp "$KIMG" boot_pack/kernel
           echo "=== Replaced kernel size ==="
-          ls -lh kernel
-          ../magiskboot repack ../stock_boot.img ../new-boot.img
-          ls -lh ../new-boot.img
+          ls -lh boot_pack/kernel
 
-      - name: 7. Upload artifacts
+          (
+            cd boot_pack
+            ../magiskboot repack ../stock_boot.img ../new-boot.img
+          )
+          ls -lh new-boot.img
+
+      - name: 7. Print build diagnostics
+        if: always()
+        run: |
+          echo "=== CONFIG SUMMARY ==="
+          grep -E "CONFIG_CC_STACKPROTECTOR|CONFIG_KSU|CONFIG_SUKISU|CONFIG_MODVERSIONS|CONFIG_EFI" out/.config 2>/dev/null || true
+          echo "=== ERRORS & WARNINGS ==="
+          grep -n -E "error:|undefined reference|multiple definition|No such file or directory|dangerous relocation|warning:|WARNING:" out/build.log 2>/dev/null | tail -n 100 || true
+          echo "=== LAST 120 LINES OF out/build.log ==="
+          tail -n 120 out/build.log 2>/dev/null || true
+
+      - name: 8. Upload artifacts
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: Meizu16T-SukiSU-Kernel
-          path: new-boot.img
+          path: |
+            new-boot.img
+            out/build.log
