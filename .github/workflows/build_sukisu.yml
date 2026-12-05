@@ -35,8 +35,27 @@ jobs:
             sudo apt-get install -y --no-install-recommends clang llvm lld
           fi
 
-      - name: Fetch latest SukiSU into 4.14 kernel tree
+      - name: Locate kernel root and fetch latest SukiSU
         run: |
+          KERNEL_DIR=""
+          if [ -d "drivers" ] && [ -f "Makefile" ]; then
+            KERNEL_DIR="$(pwd)"
+          else
+            FOUND_DRIVERS=$(find . -maxdepth 3 -type d -name "drivers" | head -n 1 || true)
+            if [ -n "$FOUND_DRIVERS" ]; then
+              KERNEL_DIR="$(cd "$(dirname "$FOUND_DRIVERS")" && pwd)"
+            fi
+          fi
+
+          if [ -z "$KERNEL_DIR" ]; then
+            echo "ERROR: Cannot find kernel source root with drivers/ directory. Current tree:"
+            ls -la
+            find . -maxdepth 2
+            exit 1
+          fi
+
+          echo "KERNEL_DIR=$KERNEL_DIR" >> "$GITHUB_ENV"
+          cd "$KERNEL_DIR"
           rm -rf drivers/kernelsu
           curl -LSs "https://git.zako.shirkneko.top:20004/shirkneko/SukiSU/raw/branch/main/kernel/setup.sh" | bash -s builtin-new || \
           curl -LSs "https://git.zako.shirkneko.top:20004/shirkneko/SukiSU/raw/branch/main/kernel/setup.sh" | bash -s builtin
@@ -46,6 +65,7 @@ jobs:
           ARCH: arm64
           SUBARCH: arm64
         run: |
+          cd "$KERNEL_DIR"
           export KBUILD_BUILD_USER=Megatronworld
           export KBUILD_BUILD_HOST=SukiSU-KPM
 
@@ -69,7 +89,7 @@ jobs:
           done
 
           if [ -z "$DEFCONFIG" ]; then
-            DEFCONFIG=$(find arch/arm64/configs -maxdepth 3 -name "*8150*" -o -name "*16t*" -o -name "*meizu*" | head -n 1 | sed 's|^arch/arm64/configs/||')
+            DEFCONFIG=$(find arch/arm64/configs -maxdepth 3 \( -name "*8150*" -o -name "*16t*" -o -name "*meizu*" \) | head -n 1 | sed 's|^arch/arm64/configs/||')
           fi
 
           echo "Using DEFCONFIG: ${DEFCONFIG:-vendor/sm8150-perf_defconfig}"
@@ -85,6 +105,7 @@ jobs:
 
       - name: Package AnyKernel3 flashable zip for boot partition
         run: |
+          cd "$KERNEL_DIR"
           rm -rf ~/anykernel
           git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git ~/anykernel
           cp out/arch/arm64/boot/Image.gz-dtb ~/anykernel/Image.gz-dtb
