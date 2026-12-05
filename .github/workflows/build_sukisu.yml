@@ -180,6 +180,16 @@ jobs:
               patched = re.sub(r'\.pprev\b', '.prev', patched)
               patched = re.sub(r'->first\b', '->next', patched)
               patched = re.sub(r'\.first\b', '.next', patched)
+              patched = re.sub(
+                  r'(\b[\w\.\->]+\.prev)\s*=\s*&([\w\.\->]+)->next\s*;',
+                  r'\1 = (struct list_head *)(\2);',
+                  patched
+              )
+              patched = re.sub(
+                  r'(\b[\w\.\->]+\.prev)\s*=\s*&([\w\.\->]+)\.next\s*;',
+                  r'\1 = (struct list_head *)(&(\2));',
+                  patched
+              )
               if patched != raw:
                   open(lsm_path, 'w', encoding='utf-8').write(patched)
                   print("Patched lsm_hook.c hlist/list_head compatibility for 4.14")
