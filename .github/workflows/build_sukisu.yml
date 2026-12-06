@@ -19,29 +19,22 @@ jobs:
             set -eo pipefail
             apt-get update
             apt-get install -y build-essential libncurses-dev bison flex libssl-dev bc wget python3 zip gcc-9 g++-9 gcc-aarch64-linux-gnu g++-aarch64-linux-gnu binutils-aarch64-linux-gnu git
-            
             ln -sf /usr/bin/python3 /usr/bin/python
-            
             if [ -f scripts/gcc-wrapper.py ]; then printf "#!/usr/bin/env python3\nimport sys, subprocess\nsys.exit(subprocess.run(sys.argv[1:]).returncode)\n" > scripts/gcc-wrapper.py; chmod +x scripts/gcc-wrapper.py; fi
-            
             sed -i "s/^YYLTYPE yylloc;/extern YYLTYPE yylloc;/" scripts/dtc/dtc-lexer.l
             sed -i "s/^YYLTYPE yylloc;/extern YYLTYPE yylloc;/" scripts/dtc/dtc-lexer.lex.c 2>/dev/null || true
             sed -i "/^YYLTYPE yylloc;/d" scripts/dtc/dtc-parser.y 2>/dev/null || true
             sed -i "/^YYLTYPE yylloc;/d" scripts/dtc/dtc-parser.tab.c 2>/dev/null || true
-
             sed -i "s/-Werror//g" Makefile
             sed -i "s/-Werror//g" scripts/Makefile.*
             sed -i "s/-implicit-function-declaration//g" Makefile
             sed -i "s/-implicit-function-declaration//g" scripts/Makefile.*
-
             sed -i "s/copy_from_user(\([^,]*\), \([^,]*\), count)/copy_from_user(\1, \2, min(count, (size_t)sizeof(*(\1))))/g" drivers/platform/msm/ipa/ipa_v3/ipa.c 2>/dev/null || true
-            
             mkdir -p out
             K_FLAGS="ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCC=gcc-9 HOSTCXX=g++-9 HOSTCFLAGS=\"-fcommon -Wno-error\" KCFLAGS=\"-fno-stack-protector -Wno-error -Wno-pointer-to-int-cast -Wno-implicit-function-declaration -Wno-stringop-overflow\""
             eval make -j$(nproc) O=out $K_FLAGS vendor/sm8150_defconfig
             scripts/config --file out/.config -d CC_STACKPROTECTOR_STRONG -d CC_STACKPROTECTOR_REGULAR -d MODVERSIONS -d FORTIFY_SOURCE -e CC_STACKPROTECTOR_NONE 2>/dev/null || true
             (yes "" || true) | eval make -j$(nproc) O=out $K_FLAGS olddefconfig
-
             eval make -j$(nproc) O=out $K_FLAGS Image.gz-dtb 2>&1 | tee out/build.log || {
               echo "==================== 编译失败！错误上下文 ===================="
               grep -n -i -B 5 -A 10 -E "error:|Error 1|Error 2|No rule to make target" out/build.log | tail -n 60
@@ -57,23 +50,15 @@ jobs:
           set -e
           ROOT_DIR="$(pwd)"
           KIMG="out/arch/arm64/boot/Image.gz-dtb"
-          
-          if [ ! -f "$KIMG" ]; then
-            echo "ERROR: Image.gz-dtb not found!"
-            exit 1
-          fi
-
+          if [ ! -f "$KIMG" ]; then echo "ERROR: Image.gz-dtb not found!"; exit 1; fi
           rm -rf /tmp/anykernel3 && git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git /tmp/anykernel3
           cp "$KIMG" "/tmp/anykernel3/kernel"
-
           cd /tmp/anykernel3
           sed -i 's/^do\.devicecheck=.*/do.devicecheck=0/' anykernel.sh
           sed -i 's/^do\.modules=.*/do.modules=0/' anykernel.sh
           sed -i 's/^do\.cleanup=.*/do.cleanup=1/' anykernel.sh
-          # 关键修改：不再写死 block 路径，直接注释掉/置空，让 AnyKernel3 自动探测！
-          sed -i 's|^block=.*|# block=auto-detect|' anykernel.sh
+          sed -i 's|^block=.*|block=auto|' anykernel.sh
           sed -i 's/^is_slot_device=.*/is_slot_device=0/' anykernel.sh
-
           zip -r9 "$ROOT_DIR/Pure-Stock-Kernel-AnyKernel3.zip" * -x .git\* README.md *placeholder
 
       - name: 5. Upload artifacts
