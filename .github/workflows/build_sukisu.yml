@@ -1,4 +1,4 @@
-name: Build SukiSU Kernel
+name: Build Pure SukiSU Kernel (AVB Disabled)
 on:
   workflow_dispatch:
 jobs:
@@ -20,12 +20,9 @@ jobs:
           
           [ -f include/linux/pgtable.h ] || printf '%s\n' '#ifndef _LINUX_PGTABLE_SHIM_H' '#define _LINUX_PGTABLE_SHIM_H' '#include <linux/mm.h>' '#include <asm/pgtable.h>' '#endif' > include/linux/pgtable.h
           [ -f include/linux/minmax.h ] || printf '%s\n' '#ifndef _LINUX_MINMAX_SHIM_H' '#define _LINUX_MINMAX_SHIM_H' '#include <linux/kernel.h>' '#endif' > include/linux/minmax.h
-          mkdir -p include/vdso
-          [ -f include/vdso/datapage.h ] || touch include/vdso/datapage.h
-          [ -f include/vdso/clocksource.h ] || touch include/vdso/clocksource.h
-
+          
+          # 修复 4.14 兼容性
           find drivers/kernelsu -name "*.[ch]" -exec sed -i 's/strncpy_from_user_nofault/strncpy_from_user/g' {} +
-
           if [ -f scripts/gcc-wrapper.py ]; then
             printf "#!/usr/bin/env python3\nimport os, subprocess, sys\ndef main():\n    args = sys.argv[1:]\n    if not args:\n        return 1\n    if os.path.basename(args[0]).startswith('gcc-wrapper'):\n        args = args[1:]\n    args = [a for a in args if a not in ('-fstack-protector-strong', '-fstack-protector', '-fstack-protector-all')]\n    res = subprocess.run(args)\n    return res.returncode\nif __name__ == '__main__':\n    sys.exit(main())\n" > scripts/gcc-wrapper.py
             chmod +x scripts/gcc-wrapper.py
@@ -39,9 +36,7 @@ jobs:
             apt-get update
             apt-get install -y build-essential libncurses-dev bison flex libssl-dev bc wget python3 zip gcc-9 g++-9 gcc-aarch64-linux-gnu g++-aarch64-linux-gnu binutils-aarch64-linux-gnu git
             ln -sf /usr/bin/python3 /usr/bin/python
-            
             sed -i "s/^YYLTYPE yylloc;/extern YYLTYPE yylloc;/" scripts/dtc/dtc-lexer.l
-            sed -i "s/^YYLTYPE yylloc;/extern YYLTYPE yylloc;/" scripts/dtc/dtc-lexer.lex.c 2>/dev/null || true
             sed -i "/^YYLTYPE yylloc;/d" scripts/dtc/dtc-parser.y 2>/dev/null || true
             sed -i "/^YYLTYPE yylloc;/d" scripts/dtc/dtc-parser.tab.c 2>/dev/null || true
             sed -i "s/-Werror//g" Makefile
@@ -60,35 +55,52 @@ jobs:
             eval make -j$(nproc) O=out $K_FLAGS Image.gz-dtb 2>&1 | tee out/build.log
           '
 
-      - name: 4. Pack AnyKernel3 (Hardcoded Block)
+      - name: 4. Smart Repack & Disable AVB
         run: |
           set -e
           sudo chown -R $USER:$USER ${{ github.workspace }}
           
-          rm -rf /tmp/anykernel3 && git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git /tmp/anykernel3
+          # 获取 magiskboot 工具
+          wget -qO magisk.apk "https://github.com/topjohnwu/Magisk/releases/download/v28.1/Magisk-v28.1.apk"
+          unzip -p magisk.apk lib/x86_64/libmagiskboot.so > magiskboot
+          chmod +x magiskboot
           
-          if [ -f out/arch/arm64/boot/Image.gz-dtb ]; then
-            cp out/arch/arm64/boot/Image.gz-dtb /tmp/anykernel3/kernel
-          else
-            echo "Kernel not found!"; exit 1
+          # 下载原厂底包
+          wget -qO stock_boot.img "https://github.com/Megatronworld/meizu_16t_sukisu_kernel/releases/download/meizu-boot/boot.img"
+          
+          rm -rf boot_pack && mkdir -p boot_pack && cd boot_pack
+          cp ../stock_boot.img .
+          ../magiskboot unpack stock_boot.img
+          
+          # 关键1：智能识别并压缩为原厂格式（防止因格式不对卡引导）
+          ORIG_FORMAT=""
+          if [ -f kernel ]; then
+            if file kernel | grep -qi "LZ4"; then ORIG_FORMAT="lz4"; elif file kernel | grep -qi "gzip"; then ORIG_FORMAT="gzip"; fi
           fi
           
-          cd /tmp/anykernel3
-          sed -i 's/^do\.devicecheck=.*/do.devicecheck=0/' anykernel.sh
-          sed -i 's/^do\.modules=.*/do.modules=0/' anykernel.sh
-          sed -i 's/^do\.cleanup=.*/do.cleanup=1/' anykernel.sh
+          if [ "$ORIG_FORMAT" = "lz4" ]; then
+            echo "检测到原厂为 LZ4 格式，进行 LZ4 压缩..."
+            ../magiskboot compress=lz4 ../out/arch/arm64/boot/Image.gz-dtb kernel
+          else
+            echo "使用默认 GZIP 格式替换..."
+            cp ../out/arch/arm64/boot/Image.gz-dtb kernel
+          fi
           
-          # 暴力正则：无论有没有 # 号，都把 block 替换成物理分区 sde11
-          sed -i 's|^#* *block=.*|block=/dev/block/sde11;|' anykernel.sh
-          sed -i 's|^#* *is_slot_device=.*|is_slot_device=0;|' anykernel.sh
+          # 关键2：干掉 AVB 2.0 签名校验
+          if [ -f ../out/arch/arm64/boot/dtbo.img ]; then
+             cp ../out/arch/arm64/boot/dtbo.img dtbo 2>/dev/null || true
+          fi
           
-          zip -r9 "${{ github.workspace }}/SukiSU-Kernel-AnyKernel3.zip" * -x .git\* README.md *placeholder
+          echo "正在打包并强制去除 AVB 签名..."
+          ../magiskboot repack -n stock_boot.img ../new-boot.img
+          cd ..
+          ls -lh new-boot.img
 
       - name: 5. Upload artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: SukiSU-Kernel
+          name: SukiSU-Boot-Final
           path: |
-            SukiSU-Kernel-AnyKernel3.zip
+            new-boot.img
             out/build.log
