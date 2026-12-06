@@ -12,7 +12,7 @@ jobs:
           git clone --depth=1 --single-branch --branch mkq-mr1 https://github.com/mokee/android_kernel_meizu_sm8150.git . 2>/dev/null || git clone --depth=1 --single-branch --branch mkq-mr1 https://github.com/Megatronworld/android_kernel_meizu_sm8150.git .
           rm -rf .git
 
-      - name: 2. Build inside Docker (Ultimate Fix)
+      - name: 2. Build inside Docker
         run: |
           set -o pipefail
           docker run --rm -v ${{ github.workspace }}:/workspace -w /workspace ubuntu:20.04 bash -c '
@@ -22,86 +22,32 @@ jobs:
             
             ln -sf /usr/bin/python3 /usr/bin/python
             
-            echo "=== 修复 Python 3 兼容问题 ==="
+            # 修复 Python 兼容性
             if [ -f scripts/gcc-wrapper.py ]; then printf "#!/usr/bin/env python3\nimport sys, subprocess\nsys.exit(subprocess.run(sys.argv[1:]).returncode)\n" > scripts/gcc-wrapper.py; chmod +x scripts/gcc-wrapper.py; fi
             
-            echo "=== 修复 DTC yylloc 多重定义 ==="
+            # 修复 DTC 多重定义
             sed -i "s/^YYLTYPE yylloc;/extern YYLTYPE yylloc;/" scripts/dtc/dtc-lexer.l
             sed -i "s/^YYLTYPE yylloc;/extern YYLTYPE yylloc;/" scripts/dtc/dtc-lexer.lex.c 2>/dev/null || true
             sed -i "/^YYLTYPE yylloc;/d" scripts/dtc/dtc-parser.y 2>/dev/null || true
             sed -i "/^YYLTYPE yylloc;/d" scripts/dtc/dtc-parser.tab.c 2>/dev/null || true
 
-            echo "=== 全局移除 -Werror 和强制忽略警告 ==="
+            # 全局移除 -Werror 和 不兼容参数
             sed -i "s/-Werror//g" Makefile
             sed -i "s/-Werror//g" scripts/Makefile.*
             sed -i "s/-implicit-function-declaration//g" Makefile
             sed -i "s/-implicit-function-declaration//g" scripts/Makefile.*
 
-            echo "=== 精确修复 ipa.c 越界报错 ==="
-            cat > /tmp/patch_ipa.py << "PYEOF"
-import os, re
-p = "drivers/platform/msm/ipa/ipa_v3/ipa.c"
-if os.path.exists(p):
-    raw = open(p, "r", encoding="utf-8", errors="ignore").read()
-    def split_top_args(s):
-        args, depth, start = [], 0, 0
-        for idx, ch in enumerate(s):
-            if ch == "(": depth += 1
-            elif ch == ")": depth -= 1
-            elif ch == "," and depth == 0:
-                args.append(s[start:idx])
-                start = idx + 1
-        args.append(s[start:])
-        return args
-    out, i, n, token = [], 0, len(raw), "copy_from_user"
-    while i < n:
-        pos = raw.find(token, i)
-        if pos == -1:
-            out.append(raw[i:])
-            break
-        before_ok = (pos == 0 or not (raw[pos - 1].isalnum() or raw[pos - 1] == "_"))
-        j = pos + len(token)
-        while j < n and raw[j].isspace(): j += 1
-        if not before_ok or j >= n or raw[j] != "(":
-            out.append(raw[i:pos + len(token)])
-            i = pos + len(token)
-            continue
-        depth, k = 0, j
-        while k < n:
-            if raw[k] == "(": depth += 1
-            elif raw[k] == ")":
-                depth -= 1
-                if depth == 0: break
-            k += 1
-        if depth != 0:
-            out.append(raw[i:j + 1])
-            i = j + 1
-            continue
-        inner = raw[j + 1:k]
-        parts = split_top_args(inner)
-        if len(parts) == 3:
-            dst, src, sz = parts[0].strip(), parts[1].strip(), parts[2].strip()
-            clamped = f"min((size_t)({sz}), sizeof({dst}))"
-            out.append(raw[i:j + 1] + f"{dst}, {src}, {clamped})")
-        else:
-            out.append(raw[i:k + 1])
-        i = k + 1
-    patched = "".join(out)
-    if "#include <linux/kernel.h>" not in patched:
-        patched = "#include <linux/kernel.h>\n" + patched
-    open(p, "w", encoding="utf-8").write(patched)
-    print("ipa.c patched successfully")
-PYEOF
-            python3 /tmp/patch_ipa.py || true
+            # 暴力修复 ipa.c 的 copy_from_user 越界（直接加 min 截断）
+            sed -i "s/copy_from_user(\([^,]*\), \([^,]*\), count)/copy_from_user(\1, \2, min(count, (size_t)sizeof(*(\1))))/g" drivers/platform/msm/ipa/ipa_v3/ipa.c 2>/dev/null || true
             
-            echo "=== 配置内核 ==="
+            # 配置内核
             mkdir -p out
             K_FLAGS="ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCC=gcc-9 HOSTCXX=g++-9 HOSTCFLAGS=\"-fcommon -Wno-error\" KCFLAGS=\"-fno-stack-protector -Wno-error -Wno-pointer-to-int-cast -Wno-implicit-function-declaration -Wno-stringop-overflow\""
             eval make -j$(nproc) O=out $K_FLAGS vendor/sm8150_defconfig
             scripts/config --file out/.config -d CC_STACKPROTECTOR_STRONG -d CC_STACKPROTECTOR_REGULAR -d MODVERSIONS -d FORTIFY_SOURCE -e CC_STACKPROTECTOR_NONE 2>/dev/null || true
             (yes "" || true) | eval make -j$(nproc) O=out $K_FLAGS olddefconfig
 
-            echo "=== 开始编译 Image.gz-dtb ==="
+            # 编译
             eval make -j$(nproc) O=out $K_FLAGS Image.gz-dtb 2>&1 | tee out/build.log || {
               echo "==================== 编译失败！错误上下文 ===================="
               grep -n -i -B 5 -A 10 -E "error:|Error 1|Error 2|No rule to make target" out/build.log | tail -n 60
@@ -118,7 +64,6 @@ PYEOF
           ROOT_DIR="$(pwd)"
           KIMG="out/arch/arm64/boot/Image.gz-dtb"
           
-          ls -lh out/arch/arm64/boot/
           if [ ! -f "$KIMG" ]; then
             echo "ERROR: Image.gz-dtb not found!"
             exit 1
