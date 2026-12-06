@@ -61,9 +61,10 @@ jobs:
           sed -i 's/^do\.devicecheck=.*/do.devicecheck=0/' anykernel.sh
           sed -i 's/^do\.modules=.*/do.modules=0/' anykernel.sh
           sed -i 's/^do\.cleanup=.*/do.cleanup=1/' anykernel.sh
-          # 这里写死为你刚刚找出来的真实路径！
-          sed -i 's|^block=.*|block=/dev/block/by-name/boot|' anykernel.sh
-          sed -i 's/^is_slot_device=.*/is_slot_device=0/' anykernel.sh
+          
+          # 终极替换：无视前面的 # 注释符，强行覆盖 block 这一行！
+          sed -i 's|^#* *block=.*|block=/dev/block/by-name/boot;|' anykernel.sh
+          sed -i 's|^#* *is_slot_device=.*|is_slot_device=0;|' anykernel.sh
 
           zip -r9 "$ROOT_DIR/Pure-Stock-Kernel-AnyKernel3.zip" * -x .git\* README.md *placeholder
 
