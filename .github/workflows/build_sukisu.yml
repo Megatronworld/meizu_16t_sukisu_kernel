@@ -44,36 +44,48 @@ jobs:
             }
           '
 
-      - name: 3. Fix permissions
-        run: sudo chown -R $USER:$USER ${{ github.workspace }}
+      - name: 3. Fix permissions & Download Magiskboot
+        run: |
+          sudo chown -R $USER:$USER ${{ github.workspace }}
+          wget -qO magisk.apk "https://github.com/topjohnwu/Magisk/releases/download/v28.1/Magisk-v28.1.apk"
+          unzip -p magisk.apk lib/x86_64/libmagiskboot.so > magiskboot
+          chmod +x magiskboot
 
-      - name: 4. Pack AnyKernel3
+      - name: 4. Pack new-boot.img via magiskboot
         run: |
           set -e
-          ROOT_DIR="$(pwd)"
-          KIMG="out/arch/arm64/boot/Image.gz-dtb"
-          if [ ! -f "$KIMG" ]; then echo "ERROR: Image.gz-dtb not found!"; exit 1; fi
-
-          rm -rf /tmp/anykernel3 && git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git /tmp/anykernel3
-          cp "$KIMG" "/tmp/anykernel3/kernel"
-
-          cd /tmp/anykernel3
-          sed -i 's/^do\.devicecheck=.*/do.devicecheck=0/' anykernel.sh
-          sed -i 's/^do\.modules=.*/do.modules=0/' anykernel.sh
-          sed -i 's/^do\.cleanup=.*/do.cleanup=1/' anykernel.sh
+          # 下载官方原厂 boot.img 作为底包
+          wget -qO stock_boot.img "https://github.com/Megatronworld/meizu_16t_sukisu_kernel/releases/download/meizu-boot/boot.img"
           
-          # 直接写死你的物理分区，并把刷机名字改掉，防止你下错旧包
-          sed -i 's|.*block=.*|block=/dev/block/sde11;|' anykernel.sh
-          sed -i 's|.*kernel.string=.*|kernel.string=Meizu 16T Pure Kernel Fix|' anykernel.sh
-          sed -i 's|.*is_slot_device=.*|is_slot_device=0;|' anykernel.sh
-
-          zip -r9 "$ROOT_DIR/Pure-Stock-Kernel-AnyKernel3.zip" * -x .git\* README.md *placeholder
+          rm -rf boot_pack && mkdir -p boot_pack
+          cp stock_boot.img boot_pack/
+          cd boot_pack
+          
+          # 解包原厂 boot
+          ../magiskboot unpack stock_boot.img
+          
+          # 替换为我们的新内核
+          if [ -f ../out/arch/arm64/boot/Image.gz-dtb ]; then
+            cp ../out/arch/arm64/boot/Image.gz-dtb kernel
+          elif [ -f ../out/arch/arm64/boot/Image.gz ]; then
+            cp ../out/arch/arm64/boot/Image.gz kernel
+          elif [ -f ../out/arch/arm64/boot/Image ]; then
+            cp ../out/arch/arm64/boot/Image kernel
+          else
+            echo "找不到编译出的内核！"
+            exit 1
+          fi
+          
+          # 重新打包
+          ../magiskboot repack stock_boot.img ../new-boot.img
+          cd ..
+          ls -lh new-boot.img
 
       - name: 5. Upload artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: Pure-Stock-Kernel
+          name: Pure-Stock-Kernel-Image
           path: |
-            Pure-Stock-Kernel-AnyKernel3.zip
+            new-boot.img
             out/build.log
