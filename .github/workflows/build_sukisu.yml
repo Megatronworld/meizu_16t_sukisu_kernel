@@ -1,4 +1,4 @@
-name: Build Pure Stock Kernel
+name: Build Pure Stock Kernel (SukiSU)
 on:
   workflow_dispatch:
 jobs:
@@ -12,7 +12,34 @@ jobs:
           git clone --depth=1 --single-branch --branch mkq-mr1 https://github.com/mokee/android_kernel_meizu_sm8150.git . 2>/dev/null || git clone --depth=1 --single-branch --branch mkq-mr1 https://github.com/Megatronworld/android_kernel_meizu_sm8150.git .
           rm -rf .git
 
-      - name: 2. Build inside Docker
+      - name: 2. Integrate SukiSU & Fix Bugs
+        run: |
+          set -e
+          # 集成 SukiSU
+          curl -LSs "https://raw.githubusercontent.com/SukiSU-Ultra/SukiSU-Ultra/main/kernel/setup.sh" | bash -s main
+          git checkout kernel/sched/ 2>/dev/null || true
+          
+          # 修复兼容性
+          [ -f include/linux/pgtable.h ] || printf '%s\n' '#ifndef _LINUX_PGTABLE_SHIM_H' '#define _LINUX_PGTABLE_SHIM_H' '#include <linux/mm.h>' '#include <asm/pgtable.h>' '#endif' > include/linux/pgtable.h
+          [ -f include/linux/minmax.h ] || printf '%s\n' '#ifndef _LINUX_MINMAX_SHIM_H' '#define _LINUX_MINMAX_SHIM_H' '#include <linux/kernel.h>' '#endif' > include/linux/minmax.h
+          mkdir -p include/vdso
+          [ -f include/vdso/datapage.h ] || touch include/vdso/datapage.h
+          [ -f include/vdso/clocksource.h ] || touch include/vdso/clocksource.h
+
+          python3 -c "
+import glob
+for p in glob.glob('drivers/kernelsu/**/*.[ch]', recursive=True):
+    raw = open(p, 'r', encoding='utf-8', errors='ignore').read()
+    if 'strncpy_from_user_nofault' in raw:
+        open(p, 'w', encoding='utf-8').write(raw.replace('strncpy_from_user_nofault', 'strncpy_from_user'))
+"
+
+          if [ -f scripts/gcc-wrapper.py ]; then
+            printf "#!/usr/bin/env python3\nimport os, subprocess, sys\ndef main():\n    args = sys.argv[1:]\n    if not args:\n        return 1\n    if os.path.basename(args[0]).startswith('gcc-wrapper'):\n        args = args[1:]\n    args = [a for a in args if a not in ('-fstack-protector-strong', '-fstack-protector', '-fstack-protector-all')]\n    res = subprocess.run(args)\n    return res.returncode\nif __name__ == '__main__':\n    sys.exit(main())\n" > scripts/gcc-wrapper.py
+            chmod +x scripts/gcc-wrapper.py
+          fi
+
+      - name: 3. Build inside Docker
         run: |
           set -o pipefail
           docker run --rm -v ${{ github.workspace }}:/workspace -w /workspace ubuntu:20.04 bash -c '
@@ -20,7 +47,7 @@ jobs:
             apt-get update
             apt-get install -y build-essential libncurses-dev bison flex libssl-dev bc wget python3 zip gcc-9 g++-9 gcc-aarch64-linux-gnu g++-aarch64-linux-gnu binutils-aarch64-linux-gnu git
             ln -sf /usr/bin/python3 /usr/bin/python
-            if [ -f scripts/gcc-wrapper.py ]; then printf "#!/usr/bin/env python3\nimport sys, subprocess\nsys.exit(subprocess.run(sys.argv[1:]).returncode)\n" > scripts/gcc-wrapper.py; chmod +x scripts/gcc-wrapper.py; fi
+            
             sed -i "s/^YYLTYPE yylloc;/extern YYLTYPE yylloc;/" scripts/dtc/dtc-lexer.l
             sed -i "s/^YYLTYPE yylloc;/extern YYLTYPE yylloc;/" scripts/dtc/dtc-lexer.lex.c 2>/dev/null || true
             sed -i "/^YYLTYPE yylloc;/d" scripts/dtc/dtc-parser.y 2>/dev/null || true
@@ -33,46 +60,42 @@ jobs:
             
             mkdir -p out
             K_FLAGS="ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTCC=gcc-9 HOSTCXX=g++-9 HOSTCFLAGS=\"-fcommon -Wno-error\" KCFLAGS=\"-fno-stack-protector -Wno-error -Wno-pointer-to-int-cast -Wno-implicit-function-declaration -Wno-stringop-overflow\""
+            
+            # 生成默认配置并修复
             eval make -j$(nproc) O=out $K_FLAGS vendor/sm8150_defconfig
-            scripts/config --file out/.config -d CC_STACKPROTECTOR_STRONG -d CC_STACKPROTECTOR_REGULAR -d MODVERSIONS -d FORTIFY_SOURCE -e CC_STACKPROTECTOR_NONE 2>/dev/null || true
+            scripts/config --file out/.config -d CC_STACKPROTECTOR_STRONG -d CC_STACKPROTECTOR_REGULAR -d MODVERSIONS -d FORTIFY_SOURCE -e CC_STACKPROTECTOR_NONE -e KSU -e KPROBES -e BUILD_ARM64_APPENDED_DTB_IMAGE
             (yes "" || true) | eval make -j$(nproc) O=out $K_FLAGS olddefconfig
-
-            eval make -j$(nproc) O=out $K_FLAGS Image.gz-dtb 2>&1 | tee out/build.log || {
-              echo "==================== 编译失败！错误上下文 ===================="
-              grep -n -i -B 5 -A 10 -E "error:|Error 1|Error 2|No rule to make target" out/build.log | tail -n 60
-              exit 1
-            }
+            
+            # 编译
+            eval make -j$(nproc) O=out $K_FLAGS Image.gz-dtb 2>&1 | tee out/build.log
           '
 
-      - name: 3. Fix permissions & Download Magiskboot
+      - name: 4. Pack new-boot.img (Smart Repack)
         run: |
+          set -e
           sudo chown -R $USER:$USER ${{ github.workspace }}
+          
           wget -qO magisk.apk "https://github.com/topjohnwu/Magisk/releases/download/v28.1/Magisk-v28.1.apk"
           unzip -p magisk.apk lib/x86_64/libmagiskboot.so > magiskboot
           chmod +x magiskboot
-
-      - name: 4. Pack new-boot.img via magiskboot
-        run: |
-          set -e
-          # 下载官方原厂 boot.img 作为底包
+          
           wget -qO stock_boot.img "https://github.com/Megatronworld/meizu_16t_sukisu_kernel/releases/download/meizu-boot/boot.img"
           
-          rm -rf boot_pack && mkdir -p boot_pack
-          cp stock_boot.img boot_pack/
-          cd boot_pack
-          
-          # 解包原厂 boot
+          rm -rf boot_pack && mkdir -p boot_pack && cd boot_pack
+          cp ../stock_boot.img .
           ../magiskboot unpack stock_boot.img
           
-          # 替换为我们的新内核
-          if [ -f ../out/arch/arm64/boot/Image.gz-dtb ]; then
-            cp ../out/arch/arm64/boot/Image.gz-dtb kernel
-          elif [ -f ../out/arch/arm64/boot/Image.gz ]; then
-            cp ../out/arch/arm64/boot/Image.gz kernel
-          elif [ -f ../out/arch/arm64/boot/Image ]; then
-            cp ../out/arch/arm64/boot/Image kernel
+          # 检测原厂内核格式，并完美替换
+          if [ -f kernel ]; then
+            if file kernel | grep -q "LZ4"; then
+              echo "原厂内核是 LZ4 格式，正在压缩..."
+              ../magiskboot compress=lz4 ../out/arch/arm64/boot/Image.gz-dtb kernel
+            else
+              echo "原厂内核是 GZIP 格式，直接替换..."
+              cp ../out/arch/arm64/boot/Image.gz-dtb kernel
+            fi
           else
-            echo "找不到编译出的内核！"
+            echo "解包失败，找不到 kernel！"
             exit 1
           fi
           
@@ -85,7 +108,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: Pure-Stock-Kernel-Image
+          name: SukiSU-Boot-Image
           path: |
             new-boot.img
             out/build.log
