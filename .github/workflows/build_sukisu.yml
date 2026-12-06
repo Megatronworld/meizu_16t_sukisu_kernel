@@ -62,9 +62,10 @@ jobs:
           sed -i 's/^do\.modules=.*/do.modules=0/' anykernel.sh
           sed -i 's/^do\.cleanup=.*/do.cleanup=1/' anykernel.sh
           
-          # 终极替换：无视前面的 # 注释符，强行覆盖 block 这一行！
-          sed -i 's|^#* *block=.*|block=/dev/block/by-name/boot;|' anykernel.sh
-          sed -i 's|^#* *is_slot_device=.*|is_slot_device=0;|' anykernel.sh
+          # 直接写死你的物理分区，并把刷机名字改掉，防止你下错旧包
+          sed -i 's|.*block=.*|block=/dev/block/sde11;|' anykernel.sh
+          sed -i 's|.*kernel.string=.*|kernel.string=Meizu 16T Pure Kernel Fix|' anykernel.sh
+          sed -i 's|.*is_slot_device=.*|is_slot_device=0;|' anykernel.sh
 
           zip -r9 "$ROOT_DIR/Pure-Stock-Kernel-AnyKernel3.zip" * -x .git\* README.md *placeholder
 
