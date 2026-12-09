@@ -19,9 +19,11 @@ jobs:
           ls -lh boot.img twrp.img
 
       - name: Setup magiskboot
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p work/boot work/twrp tools
-          curl -fSL -o tools/magisk.apk https://github.com
+          gh release download v28.1 -R "topjohnwu/Magisk" -p "Magisk-v28.1.apk" -O tools/magisk.apk
           unzip -q -j tools/magisk.apk "lib/x86_64/libmagiskboot.so" -d tools/
           mv tools/libmagiskboot.so tools/magiskboot
           chmod +x tools/magiskboot
