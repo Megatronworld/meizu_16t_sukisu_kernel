@@ -21,11 +21,7 @@ jobs:
       - name: Setup magiskboot
         run: |
           mkdir -p work/boot work/twrp tools
-          REPO="topjohnwu/Magisk"
-          TAG="v28.1"
-          FILE="Magisk-${TAG}.apk"
-          URL="https://github.com{REPO}/releases/download/${TAG}/${FILE}"
-          curl -fSL "$URL" -o tools/magisk.apk
+          curl -fSL -o tools/magisk.apk https://github.com
           unzip -q -j tools/magisk.apk "lib/x86_64/libmagiskboot.so" -d tools/
           mv tools/libmagiskboot.so tools/magiskboot
           chmod +x tools/magiskboot
@@ -54,4 +50,3 @@ jobs:
           name: meizu-16t-twrp-fast
           path: twrp_fast.img
           if-no-files-found: error
-          
