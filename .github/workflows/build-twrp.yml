@@ -1,1 +1,57 @@
+name: Build Fast TWRP
 
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Download boot.img and twrp.img from Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download meizutwrp -R "${{ github.repository }}" -p "boot.img" -p "twrp.img"
+          ls -lh boot.img twrp.img
+
+      - name: Setup magiskboot
+        run: |
+          mkdir -p work/boot work/twrp tools
+          REPO="topjohnwu/Magisk"
+          TAG="v28.1"
+          FILE="Magisk-${TAG}.apk"
+          URL="https://github.com{REPO}/releases/download/${TAG}/${FILE}"
+          curl -fSL "$URL" -o tools/magisk.apk
+          unzip -q -j tools/magisk.apk "lib/x86_64/libmagiskboot.so" -d tools/
+          mv tools/libmagiskboot.so tools/magiskboot
+          chmod +x tools/magiskboot
+
+      - name: Unpack, replace kernel, and repack
+        run: |
+          cd work/boot
+          ../../tools/magiskboot unpack ../../boot.img
+
+          cd ../twrp
+          ../../tools/magiskboot unpack ../../twrp.img
+
+          for f in kernel kernel_dtb dtb dtbo extra; do
+            if [ -f "../boot/$f" ]; then
+              cp -f "../boot/$f" "./$f"
+              echo "Replaced: $f"
+            fi
+          done
+
+          ../../tools/magiskboot repack ../../twrp.img ../../twrp_fast.img
+          ls -lh ../../twrp_fast.img
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: meizu-16t-twrp-fast
+          path: twrp_fast.img
+          if-no-files-found: error
+          
